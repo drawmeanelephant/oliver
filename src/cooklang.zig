@@ -23,12 +23,13 @@
 //!   name scan and the token degrades to the single-word form (so `@salt
 //!   into the {bowl}` names `salt` and keeps `{bowl}` as literal text).
 //!   The region also stops early at a following token marker
-//!   (`@`/`#`/`~`), at P-category punctuation, and at non-`-`/`.`/`/`
-//!   boundaries — so the spec's own `@salt and @ground black pepper{}`
+//!   (`@`/`#`/`~`) — so the spec's own `@salt and @ground black pepper{}`
 //!   parses as two ingredients (the raw EBNF would name the whole run).
-//!   With no touching `{`, the token is single-word (first word, ending
-//!   at Unicode whitespace or P-category punctuation — symbols stay in
-//!   names, per the corpus's `@🧂`).
+//!   Punctuation after the initial word is ordinary braced-name text, as
+//!   the EBNF's `text item`/`name item` rules allow (`@caterer's unpaid
+//!   invoice{1}` is one ingredient). With no touching `{`, the token is
+//!   single-word (first word, ending at Unicode whitespace or P-category
+//!   punctuation — symbols stay in names, per the corpus's `@🧂`).
 //! - Invalid token shapes degrade to literal text (the corpus's invalid
 //!   tests), never errors: the marker must be followed by a non-
 //!   whitespace character, braces must close on the line, and a single
@@ -932,17 +933,18 @@ fn tryToken(ps: *ParaState, marker_pos: usize, line_end: usize) ParseError!?Toke
         else => unreachable,
     };
     const i = marker_pos + 1;
-    // Scan the potential name region: word characters (non-P — symbols
-    // like `🧂` count), spaces (part of multiword names), hyphens, and
-    // the `.`/`/` of recipe-reference paths. It stops at `{` — but only
-    // when that `{` touches the name, i.e. the braced/multiword form
-    // (see the adjacency check below) — at a token marker (`@`/`#`/`~`),
-    // or at any other P-category punctuation — so `@salt,
-    // @ground black pepper{2}` keeps `@salt` single-word (the `,` ends
-    // the region; this is how the spec's own `@salt and @ground black
-    // pepper{}` example parses), while `@ground black pepper{2}` and
-    // `@1000 island dressing{ }` reach the `{` and keep the whole phrase
-    // as the name.
+    // Scan the potential braced-name region. After the initial word,
+    // punctuation is ordinary name text in this form (the EBNF's
+    // `text item`/`name item` rules), so apostrophes, hyphens, and the
+    // `.`/`/` of recipe-reference paths all scan alike. The region stops
+    // at `{` — but only when that `{` touches the name (see the
+    // adjacency check below) — or at a token marker (`@`/`#`/`~`). Thus
+    // `@salt, @ground black pepper{2}` keeps `@salt` single-word (the
+    // following `@` ends the region; this is how the spec's own `@salt
+    // and @ground black pepper{}` example parses), while
+    // `@ground black pepper{2}`, `@1000 island dressing{ }`, and
+    // `@caterer's unpaid invoice{1}` reach the `{` and keep the whole
+    // phrase as the name.
     var brace: ?usize = null;
     {
         var j = i;
@@ -969,11 +971,6 @@ fn tryToken(ps: *ParaState, marker_pos: usize, line_end: usize) ParseError!?Toke
                     break;
                 }
                 if (c == '@' or c == '#' or c == '~') break;
-                if (c == '-' or c == '.' or c == '/') {
-                    j += cpLen(bytes[j]);
-                    continue;
-                }
-                if (unicode.isPunctuationP(c)) break;
                 j += cpLen(bytes[j]);
             } else {
                 j += 1;
@@ -1393,7 +1390,7 @@ test "cooklang: decimal and fractional timers, named and unnamed" {
 
 test "cooklang: cookware single and multiword" {
     // A braced token later on the line does not swallow an earlier
-    // single-word token: the multiword name region stops at punctuation.
+    // single-word token: the braced-name region stops at its marker.
     var res = try parseT(std.testing.allocator, "Simmer in #pot and #frying pan{2}");
     defer res.deinit();
     const step = res.recipe.blocks[0].step;
@@ -1451,6 +1448,23 @@ test "cooklang: touching brace still forms the multiword name with quantity" {
     try expectParts(step.parts, &.{"ground black pepper"});
     const ig = step.parts[1].ingredient;
     try std.testing.expectEqualStrings("2", ig.quantity.?);
+}
+
+test "cooklang: apostrophes stay inside braced token names" {
+    var res = try parseT(std.testing.allocator, "Add @caterer's unpaid invoice{1}, use #baker\u{2019}s cooling rack{1}, and rest ~caterer's rise{10%minutes}.");
+    defer res.deinit();
+    const step = res.recipe.blocks[0].step;
+    try std.testing.expectEqual(@as(usize, 7), step.parts.len);
+    try expectParts(step.parts, &.{ "caterer's unpaid invoice", "baker\u{2019}s cooling rack", "caterer's rise" });
+
+    const ig = step.parts[1].ingredient;
+    try std.testing.expectEqualStrings("1", ig.quantity.?);
+    const cw = step.parts[3].cookware;
+    try std.testing.expectEqualStrings("1", cw.quantity.?);
+    const tm = step.parts[5].timer;
+    try std.testing.expectEqualStrings("10", tm.quantity.?);
+    try std.testing.expectEqualStrings("minutes", tm.units.?);
+    try std.testing.expectEqualStrings(".", step.parts[6].text.text);
 }
 
 test "cooklang: a sigil ends a single-word name and starts the next token" {
@@ -1564,8 +1578,8 @@ test "cooklang: recipe references are marked, never resolved" {
 test "cooklang: the spec's own multiword example parses as two ingredients" {
     // "Add @salt and @ground black pepper{}" (the spec page) must yield
     // `@salt` single-word and `@ground black pepper` multiword: the name
-    // region stops at a following token marker and at P-category
-    // punctuation, so a later `{` never swallows an earlier token.
+    // region stops at a following token marker, so a later `{` never
+    // swallows an earlier token.
     var res = try parseT(std.testing.allocator, "Add @salt and @ground black pepper{}.");
     defer res.deinit();
     const step = res.recipe.blocks[0].step;
@@ -1580,6 +1594,15 @@ test "cooklang: the spec's own multiword example parses as two ingredients" {
     const ig = step2.parts[3].ingredient;
     try std.testing.expectEqualStrings("pepper", ig.name);
     try std.testing.expectEqualStrings("1", ig.quantity.?);
+
+    // Punctuation inside the first token's would-be name region does not
+    // hide a following token marker: the marker remains the hard boundary.
+    var res3 = try parseT(std.testing.allocator, "Add @salt, @ground black pepper{2}.");
+    defer res3.deinit();
+    const step3 = res3.recipe.blocks[0].step;
+    try expectParts(step3.parts, &.{ "salt", "ground black pepper" });
+    const ig3 = step3.parts[3].ingredient;
+    try std.testing.expectEqualStrings("2", ig3.quantity.?);
 }
 
 test "cooklang: line and block comments are removed" {

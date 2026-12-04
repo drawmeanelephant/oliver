@@ -9,7 +9,7 @@ Tests are product contracts. `zig build test` runs seven suites.
 The XHTML, HTML 4.01 Strict, and fuzz suites are described in their own
 sections below:
 
-1. **Library module tests** — 338 tests inside `src/*.zig` covering
+1. **Library module tests** — 409 tests inside `src/*.zig` covering
    source lines/spans, the normalized document, diagnostics, both dialect
    frontends, the Cooklang frontend (parser + canonical serializer +
    pure scaling + the HTML policy + the `.menu` view), Unicode case
@@ -42,7 +42,7 @@ sections below:
    10,000-pair phrase storm, and a 2,000-deep phrase-nesting workload.
    Renderer tests construct documents directly so renderer behavior is
    verified without a dialect parser.
-2. **Fixture and adversarial tests** — 18 tests in `tests/fixtures_test.zig`.
+2. **Fixture and adversarial tests** — 20 tests in `tests/fixtures_test.zig`.
    The explicit index contains 320 Markdown (296 CommonMark/GFM +
    19 extension + 5 frontmatter pairs) and 107 Textile (106 + 1
    frontmatter pair) fixture pairs, plus 11 Cooklang pairs across the
@@ -184,7 +184,7 @@ sections below:
    complete/nonoverlapping manifest validation, malformed divergence-record
    rejection, outcome classification, and the single-trailing-newline
    comparison. These tests need no downloaded corpus.
-4. **CLI tests** — 47 tests in `src/main.zig`, plus 76 imported CLI-helper
+4. **CLI tests** — 47 tests in `src/main.zig`, plus 78 imported CLI-helper
    tests. Pure
    `parseArgs` unit tests (no allocator, no I/O) pinning the subcommand
    grammar (exactly one of `render`/`serialize`/`scale`/`menu`), flag
@@ -210,14 +210,15 @@ sections below:
    Eight CLI subprocess cases additionally check the stdin byte ceiling,
    including zero, exact-limit, and later-chunk overflow inputs.
 
-The current complete result is **513/513 tests passing** with Zig 0.16.0
+The current complete result is **597/597 tests passing** with Zig 0.16.0
 and 0.17.0 alike (CI runs the full gate on both; the CommonMark 652/652
 classified gate and the Cooklang 60/60 wall are also run under both
 toolchains).
-(338 library module tests — including 8 C-ABI tests over the exported
-`oliver_render`/`oliver_free` surface — + 18 fixture/adversarial tests + 7
-conformance-harness tests + 123 CLI and helper tests + 19 XHTML
-profile tests + 7 HTML 4.01 Strict profile tests + 1 fuzz wall).
+(409 library module tests — including 8 C-ABI tests over the exported
+`oliver_render`/`oliver_free` surface — + 20 fixture/adversarial tests + 7
+conformance-harness tests + 125 CLI and helper tests + 24 XHTML
+profile/well-formedness tests + 11 HTML 4.01 Strict profile/golden-wall
+tests + 1 fuzz wall).
 On top of the unit gate: the CommonMark
 0.31.2 corpus stays **652/652** with 0 mismatches (docs/README), the
 Textile wall stays fully green, and the Cooklang canonical corpus passes
@@ -278,7 +279,7 @@ blank-line steps, forced line breaks, line/block comments, notes,
 sections and their marker forms, recipe references, YAML front matter
 boundaries, malformed delimiters, near misses that stay literal, empty
 input, Unicode, CRLF/LF, NUL/malformed UTF-8, exact spans, and
-structured diagnostics) — see src/cooklang.zig's 22 unit tests and the
+structured diagnostics) — see src/cooklang.zig's 43 unit tests and the
 60-test canonical corpus. The leaf-block slice adds four thematic-break fixture groups, eight
 Setext groups, a terminal-backslash fixture, exact AST/span tests, renderer
 profile tests, and a deterministic 10,000-cycle heading/break workload. The
