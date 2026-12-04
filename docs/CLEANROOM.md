@@ -522,7 +522,8 @@ up to the first `{`, but the current spec page's own example ("Add
 @salt and @ground black pepper{}") proves `@salt` stays single-word,
 so the name region also stops early at a following token marker
 (`@`/`#`/`~`), at P-category punctuation, and at non-`-`/`.`/`/`
-boundaries — pinned by Oliver-owned tests; (3) single-word boundaries
+boundaries — pinned by Oliver-owned tests (the punctuation portion was
+superseded by the issue #209 correction below); (3) single-word boundaries
 are Unicode whitespace or **P-category punctuation only** — the
 corpus's `@🧂` (So) requires a P-only predicate, so `src/unicode.zig`
 gains a deliberately generalized `isPunctuationP` primitive; (4)
@@ -533,6 +534,19 @@ preparation, a never-closed frontmatter fence — degrades to literal
 text *and* emits a structured warning diagnostic (literal-fallback
 policy, four stable codes); (6) frontmatter requires both fences at
 the file start.
+
+Update (2026-12-04, issue #209): finding (2)'s punctuation early-stop
+was an overcorrection, not a defensible divergence. The pinned EBNF's
+multiword remainder, `text item - "{"`, already admits punctuation after
+the initial `word` (it excludes `{`, not punctuation), and no spec
+example contradicts that reading. Oliver's braced-name scan now stops
+only at a touching `{` or a following token marker; single-word names
+still end at Unicode whitespace or P-category punctuation. The correction
+was derived from the official spec page, the pinned EBNF, and the later
+official EBNF revision at commit
+`585b13966189112ddcdceeadb37bfdbf64d6dc6a` (consulted only to cross-check
+its `name start` / `name item` punctuation rule); no parser implementation
+source was consulted.
 
 No Markdown or Textile parser implementation source was consulted.
 

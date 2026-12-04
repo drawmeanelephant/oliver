@@ -58,7 +58,12 @@ The mission's hierarchy, with the exact upstream artifacts used:
 2. **Formal EBNF** — `cooklang/spec` `EBNF.md`, commit
    `6c4788644004e604ae1da110af6d2400e3c9c7b0` — **explicitly marked
    "WIP, the EBNF is outdated and doesn't contain latest changes yet"**
-   (recorded conflict in §4).
+   (recorded conflict in §4). The later `EBNF.md` revision at commit
+   `585b13966189112ddcdceeadb37bfdbf64d6dc6a` was consulted on
+   2026-12-04 only as a cross-check for issue #209: its `name start` /
+   `name item` rules likewise permit punctuation inside braced names and
+   exclude the token sigils. That consultation does not re-pin the corpus
+   or adopt unrelated newer grammar.
 3. **Canonical test corpus** — `cooklang/spec` `tests/canonical.yaml`
    (`version: 7`), same commit, **MIT licensed** (LICENSE in the same
    repo). 60 tests covering text/ingredient/cookware/timer semantics and
@@ -175,20 +180,22 @@ src/cooklang.zig and/or fixtures, never an accident.
   current spec + released proposals (0005, 0006) are authoritative for
   those. Where the EBNF is silent, the corpus and spec govern.
 - **Multiword lookahead.** The EBNF's `multiword component = word,
-  { text item - "{" }-, "{", ...` is outdated on this point: taken
-  literally it makes `@salt and @pepper{1%tsp}` name the whole run up to
-  the first `{`, but the current spec page's own example — "Add @salt
-  and @ground black pepper{}" — proves `@salt` must stay single-word.
-  The chosen rule (pinned by Oliver-owned tests): the name region runs
-  to the first `{` **but stops early at a following token marker
-  (`@`/`#`/`~`), at P-category punctuation, or at a `-`-free boundary**
-  (hyphens and the `.`/`/` of recipe-reference paths are name
-  characters, as the corpus's `#7-inch nonstick frying pan{ }` requires
-  — and `-` itself ends a *single-word* name, since it is Pd and the
-  EBNF's `word` excludes all P categories). So `@salt and @pepper{1%tsp}`
-  is two ingredients; `@salt, @ground black pepper{2}` keeps `@salt`
-  single-word at the comma; `@1000 island dressing{ }` keeps the whole
-  phrase.
+  { text item - "{" }-, "{", ...` is outdated about token-marker
+  boundaries: taken literally it makes `@salt and @pepper{1%tsp}` name
+  the whole run up to the first `{`, but the current spec page's own
+  example — "Add @salt and @ground black pepper{}" — proves `@salt`
+  must stay single-word. The chosen rule (pinned by Oliver-owned tests):
+  the name region runs to the first touching `{` **but stops early at a
+  following token marker (`@`/`#`/`~`)**. Punctuation after the initial
+  word is ordinary braced-name text — the pinned EBNF's remainder,
+  `text item - "{"`, excludes `{` but not P-category punctuation. So
+  `@salt and @pepper{1%tsp}` is two ingredients;
+  `@salt, @ground black pepper{2}` keeps `@salt` single-word at the
+  following `@`, not at the comma; `@1000 island dressing{ }` keeps the
+  whole phrase; and `@caterer's unpaid invoice{1}` is one ingredient
+  named `caterer's unpaid invoice` with quantity `1` (issue #209). The
+  brace-adjacency rule still applies: a `{` reached across whitespace is
+  prose, not a name terminator.
 - **Single-word boundary = Unicode whitespace (Zs + TAB), P-category
   punctuation, or a following token marker (`@`/`#`/`~`).** Symbols
   (S categories) are *not* boundaries in general — the corpus's `@🧂`

@@ -447,6 +447,15 @@ test "cooklang html: richer policy structure" {
     try std.testing.expect(std.mem.indexOf(u8, plain, "class=\"ingredients\"") == null);
 }
 
+test "cooklang html: apostrophe ingredient renders complete name and quantity" {
+    const html = try renderT(std.testing.allocator, "Add @caterer's unpaid invoice{1}.");
+    defer std.testing.allocator.free(html);
+
+    try std.testing.expect(std.mem.indexOf(u8, html, "<li class=\"ingredient\" data-quantity=\"1\"><span class=\"quantity\">1</span> caterer's unpaid invoice</li>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "<span class=\"ingredient\" data-quantity=\"1\">caterer's unpaid invoice</span>.") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "invoice{1}") == null);
+}
+
 test "cooklang html: xhtml profile serializes line breaks with the XML void form" {
     // A trailing backslash at end of line is a step line break (Cooklang
     // spec); the HTML profile emits `<br>`, the XHTML profile `<br />`.
