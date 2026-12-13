@@ -415,9 +415,8 @@ Maintain an explicit stack of delimiter-run items that `can_open_em` or
   2. distinct run (guaranteed by the stack);
   3. **mod-3 test** — if either run can both open and close (the *applicable*
      kind), the sum of the two runs' lengths mod 3 ≠ 0, unless both lengths
-     are ≡ 0 mod 3 (rules 9/10). Whether the test uses the run's original
-     length or its remaining length after splits is ambiguous in the rule
-     text; see §16.4.
+     are ≡ 0 mod 3 (rules 9/10). Use the original run lengths even
+     after a split (§16.4).
 
   Then choose strong vs emphasis:
 
@@ -681,11 +680,11 @@ dialects' fixture sets (Markdown first):
 4. **Mod-3 length basis (§8.3).** Rule 9/10 speak of "the lengths of the
    delimiter runs containing the opening and closing delimiters". For a run
    split by an earlier match, that is most literally the *original* run
-   length; the *remaining* length coincides on every verified example in
-   §6. Implementation must find or construct an input where the two
-   readings diverge, pin the chosen reading against the spec's own example
-   corpus (or, if the corpus does not decide, record the literal reading as
-   the deliberate choice), and add the fixture.
+   length. Oliver uses that reading. In `a***b****c`, the original
+   lengths sum to seven, so after matching strong emphasis the remaining
+   one and two markers can still pair. The result is
+   `a<em><strong>b</strong></em>*c`. Only the choice between strong
+   and ordinary emphasis depends on how many markers remain.
 
 ---
 
