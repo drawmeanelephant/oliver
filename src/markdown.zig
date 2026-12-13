@@ -587,12 +587,16 @@ pub fn parse(doc: *document.Document, diags: *std.ArrayList(diagnostic.Diagnosti
         if (indented) |*active| {
             if (matched == active.container_depth) {
                 if (isBlank(view.line.text)) {
+                    // Only continued code makes this a chunk separator rather
+                    // than a blank between sibling items or blocks.
+                    blank_seen = true;
                     try appendCodeContentLine(doc, &active.content, view, 4);
                     active.node.span.end = @intCast(view.line.content_end);
                     noteCoveredEnd(&span_end, view.line);
                     continue;
                 }
                 if (viewIndent(view) >= 4) {
+                    blank_seen = false;
                     try appendCodeContentLine(doc, &active.content, view, 4);
                     active.node.span.end = @intCast(view.line.content_end);
                     noteCoveredEnd(&span_end, view.line);
@@ -1611,12 +1615,10 @@ const Paragraph = struct {
     };
 };
 
-/// A link reference definition (§4.7): a label, an optional destination,
-/// and an optional title. The destination and title spans are raw source
-/// (backslash escapes resolved at emit time, like inline links).
+/// Reference titles belong to the definition's lines, not the use site.
 const Definition = struct {
     dest: source.Span,
-    title: ?source.Span,
+    title: ?[]const u8,
 };
 
 /// The document's link reference definitions, keyed by *normalized* label
@@ -2447,7 +2449,7 @@ fn emitSetextHeading(
     var i: usize = 0;
     while (i < k) {
         const def = tryParseDefinition(doc, p.lines.items[i..]) orelse unreachable;
-        try registerDefinition(doc, defs, def);
+        try registerDefinition(doc, defs, p.lines.items[i..], def);
         i += def.consumed_lines;
     }
 
@@ -2516,20 +2518,20 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
     if (i < lines[0].content.len() and bytes[lines[0].content.start + i] == '\t') return null;
 
     // The label: `[` ... first unescaped `]` (may span lines).
-    const label = scanDefinitionLabel(bytes, lines, i) orelse return null;
+    const label = scanRefLabel(bytes, lines, lines[0].content.start + i, para_end) orelse return null;
 
     // The colon, then ws (spaces/tabs including up to one line ending).
     var cur = label.after;
     if (!hasByte(bytes, para_end, cur, ':')) return null;
     cur += 1;
-    const after_colon = skipDefWs(bytes, lines, cur, para_end) orelse return null;
+    const after_colon = skipLinkSep(bytes, lines, cur, para_end) orelse return null;
 
     // The destination: angle or bare, on the current line (destinations
     // cannot contain line endings).
     var dest: source.Span = undefined;
     var p = after_colon;
     if (p < para_end and bytes[p] == '<') {
-        const end = scanAngleDest(bytes, p + 1, lineEnd(bytes, lines, p)) orelse return null;
+        const end = scanAngleDest(bytes, p + 1, lineEnd(lines, p)) orelse return null;
         dest = .{ .start = @intCast(p + 1), .end = @intCast(end) };
         p = end + 1;
         // An angle destination must be followed by spaces/tabs or the end
@@ -2542,7 +2544,7 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
         if (p < para_end and bytes[p] != ' ' and bytes[p] != '\t' and
             bytes[p] != '\n' and bytes[p] != '\r') return null;
     } else {
-        const end = scanBareDest(bytes, p, lineEnd(bytes, lines, p)) orelse return null;
+        const end = scanBareDest(bytes, p, lineEnd(lines, p)) orelse return null;
         dest = .{ .start = @intCast(p), .end = @intCast(end) };
         p = end;
     }
@@ -2554,7 +2556,7 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
     var title: ?source.Span = null;
     var end_line_end: usize = undefined;
     var q = p;
-    const dest_line_end = lineEnd(bytes, lines, p);
+    const dest_line_end = lineEnd(lines, p);
     while (q < dest_line_end and (bytes[q] == ' ' or bytes[q] == '\t')) q += 1;
 
     if (q < dest_line_end) {
@@ -2563,10 +2565,10 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
         // non-whitespace) invalidates the whole definition: "No further
         // character may occur."
         if (bytes[q] != '"' and bytes[q] != '\'' and bytes[q] != '(') return null;
-        const t = scanTitle(bytes, q, para_end) orelse return null;
+        const t = scanTitle(bytes, lines, q, para_end) orelse return null;
         title = t.content;
         q = t.end;
-        end_line_end = lineEnd(bytes, lines, q);
+        end_line_end = lineEnd(lines, q);
         while (q < end_line_end) : (q += 1) {
             if (bytes[q] != ' ' and bytes[q] != '\t') return null;
         }
@@ -2577,12 +2579,12 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
         // consume the next line (§4.7 example: `[foo]: /url\n"title" ok`
         // is the definition `[foo]: /url` followed by a paragraph).
         var n = next_start;
-        const n_end = lineEnd(bytes, lines, n);
+        const n_end = lineEnd(lines, n);
         while (n < n_end and (bytes[n] == ' ' or bytes[n] == '\t')) n += 1;
         if (n < n_end and (bytes[n] == '"' or bytes[n] == '\'' or bytes[n] == '(')) {
-            if (scanTitle(bytes, n, para_end)) |t| {
+            if (scanTitle(bytes, lines, n, para_end)) |t| {
                 var q2 = t.end;
-                const t_line_end = lineEnd(bytes, lines, q2);
+                const t_line_end = lineEnd(lines, q2);
                 var clean = true;
                 while (q2 < t_line_end) : (q2 += 1) {
                     if (bytes[q2] != ' ' and bytes[q2] != '\t') {
@@ -2611,23 +2613,23 @@ fn tryParseDefinition(doc: *document.Document, lines: []const Paragraph.LineRef)
         .label = label.content,
         .dest = dest,
         .title = title,
-        .consumed_lines = consumedLines(bytes, lines, end_line_end),
+        .consumed_lines = lineIndex(lines, end_line_end) + 1,
     };
 }
 
 /// Registers a parsed definition; the first definition for a label wins
 /// (§4.7: "If there are several matching definitions, the first one takes
 /// precedence"). The normalized label is arena-owned.
-fn registerDefinition(doc: *document.Document, defs: *Definitions, def: ParsedDefinition) ParseError!void {
-    const key = try normalizeLabel(doc, def.label);
+fn registerDefinition(doc: *document.Document, defs: *Definitions, lines: []const Paragraph.LineRef, def: ParsedDefinition) ParseError!void {
+    const key = try normalizeLabel(doc, try logicalBytes(doc, lines, def.label));
     const gop = try defs.map.getOrPut(key);
     if (!gop.found_existing) {
-        gop.value_ptr.* = .{ .dest = def.dest, .title = def.title };
+        gop.value_ptr.* = .{ .dest = def.dest, .title = try resolveTitle(doc, lines, def.title) };
         defs.max_key_len = @max(defs.max_key_len, key.len);
     }
 }
 
-/// The result of scanning a definition's label.
+/// The result of scanning a definition or full reference label.
 const ScannedLabel = struct {
     /// Content between the brackets.
     content: source.Span,
@@ -2635,32 +2637,35 @@ const ScannedLabel = struct {
     after: usize,
 };
 
-/// Scans a link label (§6.3): `[` ... first `]` not backslash-escaped,
-/// with no unescaped brackets inside, at least one non-whitespace
-/// character, at most 999 characters. The label may span lines (line
-/// endings are content, later normalized away). Returns null when the text
-/// is not a valid label.
-fn scanDefinitionLabel(bytes: []const u8, lines: []const Paragraph.LineRef, start: usize) ?ScannedLabel {
-    if (start >= lines[0].content.len()) return null;
-    const first = lines[0].content.start + start;
-    if (bytes[first] != '[') return null;
-    const para_end = lines[lines.len - 1].content.end;
+const max_label_chars = 999;
 
-    var p = first + 1;
+/// Both a definition and a full reference use the same bounded label
+/// grammar. Invalid UTF-8 consumes one byte, as in the case-folding pass.
+fn scanRefLabel(bytes: []const u8, lines: []const Paragraph.LineRef, pos: usize, para_end: usize) ?ScannedLabel {
+    if (pos >= para_end or bytes[pos] != '[') return null;
+    var p = pos + 1;
     var has_nonspace = false;
     var count: usize = 0;
-    while (p < para_end) : (p += 1) {
+    while (p < para_end) {
         const b = bytes[p];
         if (b == ']' and !isEscaped(bytes, p)) {
             if (!has_nonspace) return null;
-            return .{ .content = .{ .start = @intCast(first + 1), .end = @intCast(p) }, .after = p + 1 };
+            return .{ .content = .{ .start = @intCast(pos + 1), .end = @intCast(p) }, .after = p + 1 };
         }
-        if (b == '[' and !isEscaped(bytes, p)) return null; // unescaped bracket inside
-        if (b != ' ' and b != '\t' and b != '\n' and b != '\r') has_nonspace = true;
+        if (b == '[' and !isEscaped(bytes, p)) return null;
+        if (!isLabelWs(b)) has_nonspace = true;
         count += 1;
-        if (count > 999) return null; // §6.3: at most 999 characters
+        if (count > max_label_chars) return null;
+        p = nextLabelCharacter(bytes, lines, p);
     }
     return null;
+}
+
+fn nextLabelCharacter(bytes: []const u8, lines: []const Paragraph.LineRef, p: usize) usize {
+    if (bytes[p] == '\r' and p + 1 < bytes.len and bytes[p + 1] == '\n') return p + 1;
+    if (bytes[p] == '\r' or bytes[p] == '\n') return afterBreak(lines, p);
+    if (bytes[p] < 0x80 or unicode.decode(bytes, p) == null) return p + 1;
+    return p + unicodeCpLen(bytes, p);
 }
 
 /// The byte at absolute position `pos` is `ch`? (`pos` may be past the end
@@ -2670,62 +2675,50 @@ fn hasByte(bytes: []const u8, para_end: usize, pos: usize, ch: u8) bool {
     return pos < para_end and bytes[pos] == ch;
 }
 
-/// Skips definition whitespace (§4.7): spaces/tabs, including up to one
-/// line ending. Returns the position after the whitespace, or null when two
-/// line endings (or a blank line) appear — the block pass splits paragraphs
-/// on blank lines, so this also bounds the scan.
-fn skipDefWs(bytes: []const u8, lines: []const Paragraph.LineRef, start: usize, para_end: usize) ?usize {
-    _ = lines;
-    var p = start;
-    var seen_eol = false;
-    while (p < para_end) : (p += 1) {
-        const b = bytes[p];
-        if (b == ' ' or b == '\t') continue;
-        if (b == '\n' or b == '\r') {
-            if (seen_eol) return null;
-            seen_eol = true;
-            if (b == '\r' and p + 1 < para_end and bytes[p + 1] == '\n') p += 1;
-            continue;
-        }
-        break;
+/// Find the physical line containing a byte or its terminator. A definition
+/// usually stays on the first line of a potentially very long suffix.
+fn lineIndex(lines: []const Paragraph.LineRef, pos: usize) usize {
+    if (lines.len == 1 or pos < lines[1].content.start) return 0;
+    var lo: usize = 1;
+    var hi = lines.len;
+    while (lo + 1 < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (lines[mid].content.start <= pos) lo = mid else hi = mid;
     }
-    return p;
+    return lo;
 }
 
-/// The end of the line whose content contains absolute position `pos` (the
-/// last line's content end if `pos` is past everything). Line contents are
-/// disjoint with terminators between them, so this is the byte just before
-/// the next line's content.
-fn lineEnd(bytes: []const u8, lines: []const Paragraph.LineRef, pos: usize) usize {
-    _ = bytes;
-    var end = lines[0].content.end;
-    for (lines) |ref| {
-        if (ref.content.start <= pos) end = ref.content.end;
-    }
-    return end;
+/// Only called for an interior line ending, never a block's final terminator.
+fn afterBreak(lines: []const Paragraph.LineRef, pos: usize) usize {
+    return lines[lineIndex(lines, pos) + 1].content.start;
 }
 
-/// The content start of the line after the one containing `pos`, or null
-/// when `pos` is on the last line.
+/// Borrow contiguous content. Skip only gaps between physical terminators
+/// and logical content, preserving literal whitespace and lazy continuations.
+fn logicalBytes(doc: *document.Document, lines: []const Paragraph.LineRef, span: source.Span) ParseError![]const u8 {
+    if (lines.len < 2) return doc.text(span);
+    var start = span.start;
+    var out = std.ArrayList(u8).empty;
+    var i = lineIndex(lines, start);
+    while (i + 1 < lines.len and lines[i].terminator.start < span.end) : (i += 1) {
+        const end = lines[i].terminator.end;
+        const next = lines[i + 1].content.start;
+        if (end == next) continue;
+        try out.appendSlice(doc.allocator(), doc.src.bytes[start..end]);
+        start = next;
+    }
+    if (start == span.start) return doc.text(span);
+    try out.appendSlice(doc.allocator(), doc.src.bytes[start..span.end]);
+    return out.items;
+}
+
+fn lineEnd(lines: []const Paragraph.LineRef, pos: usize) usize {
+    return lines[lineIndex(lines, pos)].content.end;
+}
+
 fn nextLineStart(lines: []const Paragraph.LineRef, pos: usize) ?usize {
-    var cur: usize = 0;
-    for (lines, 0..) |ref, k| {
-        if (ref.content.start <= pos) cur = k;
-    }
-    if (cur + 1 >= lines.len) return null;
-    return lines[cur + 1].content.start;
-}
-
-/// Lines consumed by a definition ending at `line_end`: one for each line
-/// whose content starts before that position.
-fn consumedLines(bytes: []const u8, lines: []const Paragraph.LineRef, line_end: usize) usize {
-    _ = bytes;
-    var n: usize = 0;
-    for (lines) |ref| {
-        if (ref.content.start >= line_end) break;
-        n += 1;
-    }
-    return n;
+    const next = lineIndex(lines, pos) + 1;
+    return if (next < lines.len) lines[next].content.start else null;
 }
 
 /// Normalizes a label (§6.3): strip the brackets (the caller passes the
@@ -2734,14 +2727,12 @@ fn consumedLines(bytes: []const u8, lines: []const Paragraph.LineRef, line_end: 
 /// spaces/tabs/line endings to a single space. The result is an
 /// arena-owned copy — folds can expand (e.g. ẞ -> ss), so it cannot borrow
 /// the source.
-fn normalizeLabel(doc: *document.Document, content: source.Span) ParseError![]const u8 {
-    const bytes = doc.src.bytes;
-
+fn normalizeLabel(doc: *document.Document, bytes: []const u8) ParseError![]const u8 {
     // Pass 1: folded length (case folds expand to at most three code
     // points; each of those is at most four UTF-8 bytes).
     var n: usize = 0;
-    var i: usize = content.start;
-    while (i < content.end) {
+    var i: usize = 0;
+    while (i < bytes.len) {
         const cp = unicode.decode(bytes, i) orelse bytes[i];
         const f = unicode.caseFold(cp);
         for (0..f.len) |j| n += utf8Len(f.chars[j]);
@@ -2750,8 +2741,8 @@ fn normalizeLabel(doc: *document.Document, content: source.Span) ParseError![]co
 
     const buf = try doc.allocator().alloc(u8, n);
     var k: usize = 0;
-    i = content.start;
-    while (i < content.end) {
+    i = 0;
+    while (i < bytes.len) {
         const cp = unicode.decode(bytes, i) orelse bytes[i];
         const f = unicode.caseFold(cp);
         for (0..f.len) |j| k += encodeCp(buf[k..], f.chars[j]);
@@ -2795,13 +2786,14 @@ fn isLabelWs(b: u8) bool {
 /// O(min(label, limit)) instead of O(label) per candidate — a bracket
 /// storm otherwise re-normalizes an O(n)-byte text once per `]` (issue
 /// #151).
-fn normalizeLabelBounded(doc: *document.Document, content: source.Span, limit: usize) ParseError!?[]const u8 {
+fn normalizeLabelBounded(doc: *document.Document, lines: []const Paragraph.LineRef, content: source.Span, limit: usize) ParseError!?[]const u8 {
     const bytes = doc.src.bytes;
     // Unaborted output is at most `limit` bytes through the last
     // non-whitespace byte, plus one byte for a trailing collapsed run.
     const buf = try doc.allocator().alloc(u8, @min(limit +| 8, content.len() *| 12 +| 8));
     var out: usize = 0;
     var solid: usize = 0;
+    var count: usize = 0;
     var prev_ws = true; // leading whitespace is stripped, not collapsed
     var i: usize = content.start;
     while (i < content.end) {
@@ -2825,7 +2817,9 @@ fn normalizeLabelBounded(doc: *document.Document, content: source.Span, limit: u
                 }
             }
         }
-        i += if (unicode.decode(bytes, i)) |_| unicodeCpLen(bytes, i) else 1;
+        count += 1;
+        if (count > max_label_chars) return null;
+        i = nextLabelCharacter(bytes, lines, i);
     }
     return buf[0..solid];
 }
@@ -2914,7 +2908,7 @@ fn closeParagraphAs(
             }
         }
         const def = tryParseDefinition(doc, lines[k..]) orelse break;
-        try registerDefinition(doc, defs, def);
+        try registerDefinition(doc, defs, lines[k..], def);
         k += def.consumed_lines;
     }
     if (k == lines.len) return; // entirely definitions: no block
@@ -3152,7 +3146,7 @@ fn parseMultilineBlockInlines(
         else
             ref.content;
         const start = skipLeadingWhitespace(doc.src.bytes, raw);
-        try scanLine(doc, &items, raw, .{ .start = start, .end = end.content_end }, constructs.items, &ci, &exclude, options);
+        try scanLine(doc, &items, lines, raw, .{ .start = start, .end = end.content_end }, constructs.items, &ci, &exclude, options);
         if (has_following_content_line) {
             // A line ending inside a construct (code span content — §6.1
             // "line endings are converted to spaces" — or a raw HTML tag)
@@ -3166,7 +3160,7 @@ fn parseMultilineBlockInlines(
     // Second discovery pass: inline links, images, and reference links
     // (§6.3/§6.4), before emphasis matching.
     const para_end = lines[lines.len - 1].content.end;
-    try discoverLinksAndImages(doc, &items, para_end, defs, options);
+    try discoverLinksAndImages(doc, &items, lines, para_end, defs, options);
     try matchInlines(doc, node, items.items, options);
 }
 
@@ -3365,8 +3359,8 @@ fn parseTableCellInlines(
     try mergeConstructs(doc, &[_]source.Span{content}, spans.items, tags.items, maths.items, comments.items, &constructs);
     var exclude: u32 = 0;
     var ci: usize = 0;
-    try scanLine(doc, &items, content, content, constructs.items, &ci, &exclude, options);
-    try discoverLinksAndImages(doc, &items, content.end, defs, options);
+    try scanLine(doc, &items, &.{}, content, content, constructs.items, &ci, &exclude, options);
+    try discoverLinksAndImages(doc, &items, &.{}, content.end, defs, options);
     try matchInlines(doc, node, items.items, options);
     try fixCellCodeSpans(doc, node);
 }
@@ -3445,8 +3439,8 @@ fn parseHeadingInlines(
     try mergeConstructs(doc, &[_]source.Span{content}, spans.items, tags.items, maths.items, comments.items, &constructs);
     var exclude: u32 = 0;
     var ci: usize = 0;
-    try scanLine(doc, &items, content, content, constructs.items, &ci, &exclude, options);
-    try discoverLinksAndImages(doc, &items, content.end, defs, options);
+    try scanLine(doc, &items, &.{}, content, content, constructs.items, &ci, &exclude, options);
+    try discoverLinksAndImages(doc, &items, &.{}, content.end, defs, options);
     try matchInlines(doc, node, items.items, options);
 }
 
@@ -3536,22 +3530,21 @@ const InlineItem = union(enum) {
     /// (opening backtick .. closing backtick), `content` the raw bytes
     /// between the backtick strings (may span line endings). The content is
     /// opaque: no delimiters, escapes, or breaks are recognized inside it.
-    code_span: struct { span: source.Span, content: source.Span },
+    code_span: struct { span: source.Span, content: []const u8 },
     /// An unescaped `[` or `]` (§6.6). `[`s are potential link openers;
     /// `]`s trigger link discovery. Brackets that never become part of a
     /// link are emitted as literal text.
     bracket: struct { ch: u8, span: source.Span },
     /// A discovered inline link (§6.6): `span` covers the whole construct
     /// `[text](dest "title")`; `children` are the link-text items (never
-    /// containing another link item); `dest`/`title` are raw source spans
-    /// of the destination (sans `<...>`) and title content (sans
-    /// delimiters), resolved for escapes at emit time.
+    /// containing another link item). The destination is a raw span
+    /// without angle brackets; the title is already resolved.
     link: LinkItem,
     /// A discovered inline image (§6.7): `span` covers the whole construct
     /// `![desc](dest "title")`; `children` are the description items (an
     /// image description may contain links and images, so unlike a link
-    /// these may contain link/image items); `dest`/`title` are raw source
-    /// spans like a link's. The description is flattened to the `alt`
+    /// these may contain link/image items); `dest`/`title` follow the
+    /// same rules as a link's. The description is flattened to the `alt`
     /// string at emit time (docs/IMAGES-PARSING.md §3).
     image: ImageItem,
     /// A recognized autolink (§6.8): `span` covers `<...>`, `content` the
@@ -3642,8 +3635,9 @@ const RawHtmlItem = struct {
 const LinkItem = struct {
     span: source.Span,
     children: std.ArrayList(InlineItem),
+    is_inline: bool = false,
     dest: source.Span,
-    title: ?source.Span,
+    title: ?[]const u8,
 };
 
 /// A discovered inline image (§6.7). See `InlineItem.image`.
@@ -3651,7 +3645,7 @@ const ImageItem = struct {
     span: source.Span,
     children: std.ArrayList(InlineItem),
     dest: source.Span,
-    title: ?source.Span,
+    title: ?[]const u8,
 };
 
 /// The source range any item covers. Every variant carries a span; this is
@@ -4304,10 +4298,10 @@ const LinkParts = struct {
 /// to one line ending; the destination may not contain a line ending, the
 /// title may. Returns null when the text is not a valid inline link, in
 /// which case the caller keeps the brackets as literal text.
-fn tryParseLink(bytes: []const u8, pos: usize, para_end: usize) ?LinkParts {
+fn tryParseLink(bytes: []const u8, lines: []const Paragraph.LineRef, pos: usize, para_end: usize) ?LinkParts {
     if (pos >= para_end or bytes[pos] != '(') return null;
     var p = pos + 1;
-    p = skipLinkSep(bytes, p, para_end) orelse return null;
+    p = skipLinkSep(bytes, lines, p, para_end) orelse return null;
 
     var dest: ?source.Span = null;
     if (p < para_end) {
@@ -4323,14 +4317,14 @@ fn tryParseLink(bytes: []const u8, pos: usize, para_end: usize) ?LinkParts {
             p = end;
         }
     }
-    p = skipLinkSep(bytes, p, para_end) orelse return null;
+    p = skipLinkSep(bytes, lines, p, para_end) orelse return null;
 
     var title: ?source.Span = null;
     if (p < para_end and (bytes[p] == '"' or bytes[p] == '\'' or bytes[p] == '(')) {
-        const t = scanTitle(bytes, p, para_end) orelse return null;
+        const t = scanTitle(bytes, lines, p, para_end) orelse return null;
         title = t.content;
         p = t.end;
-        p = skipLinkSep(bytes, p, para_end) orelse return null;
+        p = skipLinkSep(bytes, lines, p, para_end) orelse return null;
     }
     if (p < para_end and bytes[p] == ')') {
         return .{
@@ -4346,19 +4340,19 @@ fn tryParseLink(bytes: []const u8, pos: usize, para_end: usize) ?LinkParts {
 /// and up to one line ending. Two line endings (or a blank line, which the
 /// block pass would have split anyway) make the separator invalid.
 /// `\r\n` counts as a single line ending.
-fn skipLinkSep(bytes: []const u8, start: usize, para_end: usize) ?usize {
+fn skipLinkSep(bytes: []const u8, lines: []const Paragraph.LineRef, start: usize, para_end: usize) ?usize {
     var p = start;
     var seen_eol = false;
-    while (p < para_end) : (p += 1) {
-        const b = bytes[p];
-        if (b == ' ' or b == '\t') continue;
-        if (b == '\n' or b == '\r') {
-            if (seen_eol) return null;
-            seen_eol = true;
-            if (b == '\r' and p + 1 < para_end and bytes[p + 1] == '\n') p += 1;
-            continue;
+    while (p < para_end) {
+        switch (bytes[p]) {
+            ' ', '\t' => p += 1,
+            '\r', '\n' => {
+                if (seen_eol) return null;
+                seen_eol = true;
+                p = afterBreak(lines, p);
+            },
+            else => break,
         }
-        break;
     }
     return p;
 }
@@ -4430,13 +4424,20 @@ const TitleParts = struct {
 /// bounds them: a blank line splits the paragraph). Returns null when no
 /// closing delimiter is found, or when the scan runs past `max_link_scan`
 /// bytes (DoS guard, see `scanBareDest`).
-fn scanTitle(bytes: []const u8, start: usize, para_end: usize) ?TitleParts {
+fn scanTitle(bytes: []const u8, lines: []const Paragraph.LineRef, start: usize, para_end: usize) ?TitleParts {
     const open = bytes[start];
     const close: u8 = if (open == '(') ')' else open;
     var p = start + 1;
+    var skipped: usize = 0;
     while (p < para_end) : (p += 1) {
-        if (p - start > max_link_scan) return null;
+        if (p - start - skipped > max_link_scan) return null;
         const b = bytes[p];
+        if (b == '\r' or b == '\n') {
+            const next = afterBreak(lines, p);
+            skipped += next - p - lineEndingLen(bytes, p);
+            p = next - 1;
+            continue;
+        }
         if (b == '\\' and p + 1 < para_end and isAsciiPunctuation(bytes[p + 1])) {
             p += 1; // escaped character: literal, never the closer
             continue;
@@ -4558,6 +4559,7 @@ fn demoteWikilinks(children: *std.ArrayList(InlineItem)) void {
 fn discoverLinksAndImages(
     doc: *document.Document,
     items: *std.ArrayList(InlineItem),
+    lines: []const Paragraph.LineRef,
     para_end: u32,
     defs: *Definitions,
     options: Options,
@@ -4770,7 +4772,8 @@ fn discoverLinksAndImages(
 
             // 1. Inline link/image: `(` immediately after the `]`.
             if (close_end < para_end and bytes[close_end] == '(') {
-                if (tryParseLink(bytes, close_end, para_end)) |lp| {
+                if (tryParseLink(bytes, lines, close_end, para_end)) |lp| {
+                    const title = try resolveTitle(doc, lines, lp.title);
                     // Children: the items between the opener and `]`. Never
                     // contains a link (one would have killed this opener
                     // first); an image's description may contain links and
@@ -4793,10 +4796,7 @@ fn discoverLinksAndImages(
                     // link was dropped).
                     var j = i + 1;
                     while (j < old.len and itemSpan(old[j]).start < lp.paren_end) : (j += 1) {}
-                    const keep_tail = j > i + 1 and itemSpan(old[j - 1]).end > lp.paren_end;
-                    if (keep_tail) {
-                        old[j - 1] = .{ .text = .{ .start = lp.paren_end, .end = itemSpan(old[j - 1]).end } };
-                    }
+                    const tail_end = if (j > i + 1) itemSpan(old[j - 1]).end else 0;
 
                     out.shrinkRetainingCapacity(o);
                     if (is_image) {
@@ -4805,7 +4805,7 @@ fn discoverLinksAndImages(
                                 .span = .{ .start = open_start, .end = lp.paren_end },
                                 .children = children,
                                 .dest = lp.dest,
-                                .title = lp.title,
+                                .title = title,
                             },
                         });
                     } else {
@@ -4813,8 +4813,9 @@ fn discoverLinksAndImages(
                             .link = .{
                                 .span = .{ .start = open_start, .end = lp.paren_end },
                                 .children = children,
+                                .is_inline = true,
                                 .dest = lp.dest,
-                                .title = lp.title,
+                                .title = title,
                             },
                         });
                         // A formed link inactivates every earlier `[` (the
@@ -4822,8 +4823,8 @@ fn discoverLinksAndImages(
                         // those openers are recognized as dead.
                         max_link_opener_out = @max(max_link_opener_out, o);
                     }
-                    if (keep_tail) {
-                        try out.append(doc.allocator(), old[j - 1]);
+                    if (tail_end > lp.paren_end) {
+                        try out.append(doc.allocator(), .{ .text = .{ .start = lp.paren_end, .end = tail_end } });
                     }
                     // The matched opener and everything trapped above it
                     // were consumed by the construct; entries below stay
@@ -4845,17 +4846,14 @@ fn discoverLinksAndImages(
             if (close_end < para_end and bytes[close_end] == '[') {
                 // Collapsed: `[]` — the label is the bracket text itself.
                 if (close_end + 1 < para_end and bytes[close_end + 1] == ']') {
-                    if (try tryResolveReference(doc, defs, text)) |def| {
+                    if (try tryResolveReference(doc, defs, lines, text)) |def| {
                         var children = std.ArrayList(InlineItem).empty;
                         try children.appendSlice(doc.allocator(), out.items[o + 1 ..]);
                         demoteWikilinks(&children); // wikilinks stay literal inside link text
 
                         var j = i + 1;
                         while (j < old.len and itemSpan(old[j]).start < close_end + 2) : (j += 1) {}
-                        const keep_tail = j > i + 1 and itemSpan(old[j - 1]).end > close_end + 2;
-                        if (keep_tail) {
-                            old[j - 1] = .{ .text = .{ .start = close_end + 2, .end = itemSpan(old[j - 1]).end } };
-                        }
+                        const tail_end = if (j > i + 1) itemSpan(old[j - 1]).end else 0;
 
                         out.shrinkRetainingCapacity(o);
                         if (is_image) {
@@ -4878,8 +4876,8 @@ fn discoverLinksAndImages(
                             });
                             max_link_opener_out = @max(max_link_opener_out, o);
                         }
-                        if (keep_tail) {
-                            try out.append(doc.allocator(), old[j - 1]);
+                        if (tail_end > close_end + 2) {
+                            try out.append(doc.allocator(), .{ .text = .{ .start = close_end + 2, .end = tail_end } });
                         }
                         while (stack.items.len > 0 and stack.items[stack.items.len - 1] >= o) _ = stack.pop();
                         i = j - 1;
@@ -4892,8 +4890,8 @@ fn discoverLinksAndImages(
                 }
 
                 // Full: `[label]` — the label is scanned and resolved.
-                if (scanRefLabel(bytes, close_end, para_end)) |lab| {
-                    if (try tryResolveReference(doc, defs, lab.content)) |def| {
+                if (scanRefLabel(bytes, lines, close_end, para_end)) |lab| {
+                    if (try tryResolveReference(doc, defs, lines, lab.content)) |def| {
                         var children = std.ArrayList(InlineItem).empty;
                         try children.appendSlice(doc.allocator(), out.items[o + 1 ..]);
                         demoteWikilinks(&children); // wikilinks stay literal inside link text
@@ -4901,10 +4899,7 @@ fn discoverLinksAndImages(
                         // Consume items covering the label `[...]`.
                         var j = i + 1;
                         while (j < old.len and itemSpan(old[j]).start < lab.after) : (j += 1) {}
-                        const keep_tail = j > i + 1 and itemSpan(old[j - 1]).end > lab.after;
-                        if (keep_tail) {
-                            old[j - 1] = .{ .text = .{ .start = @intCast(lab.after), .end = itemSpan(old[j - 1]).end } };
-                        }
+                        const tail_end = if (j > i + 1) itemSpan(old[j - 1]).end else 0;
 
                         out.shrinkRetainingCapacity(o);
                         if (is_image) {
@@ -4927,8 +4922,8 @@ fn discoverLinksAndImages(
                             });
                             max_link_opener_out = @max(max_link_opener_out, o);
                         }
-                        if (keep_tail) {
-                            try out.append(doc.allocator(), old[j - 1]);
+                        if (tail_end > lab.after) {
+                            try out.append(doc.allocator(), .{ .text = .{ .start = @intCast(lab.after), .end = tail_end } });
                         }
                         while (stack.items.len > 0 and stack.items[stack.items.len - 1] >= o) _ = stack.pop();
                         i = j - 1;
@@ -4949,7 +4944,7 @@ fn discoverLinksAndImages(
             // `[foo](not a link)` with `[foo]: /url1`). Applies to links
             // and images alike.
             if (close_end >= para_end or bytes[close_end] != '[') {
-                if (try tryResolveReference(doc, defs, text)) |def| {
+                if (try tryResolveReference(doc, defs, lines, text)) |def| {
                     var children = std.ArrayList(InlineItem).empty;
                     try children.appendSlice(doc.allocator(), out.items[o + 1 ..]);
                     demoteWikilinks(&children); // wikilinks stay literal inside link text
@@ -5002,42 +4997,12 @@ fn footnoteDefined(doc: *document.Document, label: source.Span) bool {
     return false;
 }
 
-/// The result of scanning a reference label following a `]`.
-const ScannedRefLabel = struct {
-    /// Content between the label's brackets.
-    content: source.Span,
-    /// Position just past the label's closing `]`.
-    after: usize,
-};
-
-/// Scans a reference label `[...]` starting at the `[` at position `pos`
-/// (immediately after a link text's `]`). The label ends at the first `]`
-/// not backslash-escaped, with no unescaped brackets inside and at least
-/// one non-whitespace character (§6.6). Returns null for an invalid label.
-fn scanRefLabel(bytes: []const u8, pos: usize, para_end: usize) ?ScannedRefLabel {
-    if (pos >= para_end or bytes[pos] != '[') return null;
-    var p = pos + 1;
-    var has_nonspace = false;
-    var count: usize = 0;
-    while (p < para_end) : (p += 1) {
-        const b = bytes[p];
-        if (b == ']' and !isEscaped(bytes, p)) {
-            if (!has_nonspace) return null;
-            return .{ .content = .{ .start = @intCast(pos + 1), .end = @intCast(p) }, .after = p + 1 };
-        }
-        if (b == '[' and !isEscaped(bytes, p)) return null; // unescaped bracket inside
-        if (b != ' ' and b != '\t' and b != '\n' and b != '\r') has_nonspace = true;
-        count += 1;
-        if (count > 999) return null; // §6.6: at most 999 characters
-    }
-    return null;
-}
-
 /// Looks up the definition matching a reference label, normalizing the
 /// label for comparison. Returns null when there is no match.
 fn tryResolveReference(
     doc: *document.Document,
     defs: *Definitions,
+    lines: []const Paragraph.LineRef,
     label: source.Span,
 ) ParseError!?Definition {
     // Cheapest first: with no definitions nothing can resolve, and a
@@ -5045,7 +5010,7 @@ fn tryResolveReference(
     // match — both checks skip the O(label) fold, which a bracket storm
     // otherwise pays once per `]` (issue #151).
     if (defs.map.count() == 0) return null;
-    const key = (try normalizeLabelBounded(doc, label, defs.max_key_len)) orelse return null;
+    const key = (try normalizeLabelBounded(doc, lines, label, defs.max_key_len)) orelse return null;
     if (defs.map.get(key)) |def| return def;
     return null;
 }
@@ -5219,6 +5184,7 @@ fn scanAutolink(bytes: []const u8, pos: usize, end: usize) ?AutolinkScan {
 fn scanLine(
     doc: *document.Document,
     items: *std.ArrayList(InlineItem),
+    lines: []const Paragraph.LineRef,
     raw: source.Span,
     emit: source.Span,
     constructs: []const Construct,
@@ -5259,7 +5225,7 @@ fn scanLine(
             try appendTextItem(doc, items, .{ .start = run_start, .end = i }, emit);
             switch (constructs[ci.*].kind) {
                 .code_span => try items.append(doc.allocator(), .{
-                    .code_span = .{ .span = constructs[ci.*].span, .content = constructs[ci.*].content },
+                    .code_span = .{ .span = constructs[ci.*].span, .content = try logicalBytes(doc, lines, constructs[ci.*].content) },
                 }),
                 .html_tag => try items.append(doc.allocator(), .{
                     .raw_html = .{ .span = constructs[ci.*].span },
@@ -5501,7 +5467,7 @@ fn processDelimiter(
 
     // The closer's key (length mod 3) is fixed at first processing and
     // applies to leftover re-loops (see Bottoms comment).
-    const m: usize = c.len() % 3;
+    const m = c.span.len() % 3;
 
     while (c.len() > 0 and c.can_close) {
         const bottom = bottoms.get(c.ch, m);
@@ -5561,8 +5527,8 @@ fn processDelimiter(
 /// and close; the constraint is identical for emphasis and strong emphasis.
 fn mod3Allowed(o: *const DelimiterRun, c: *const DelimiterRun) bool {
     if (!(o.can_open and o.can_close) and !(c.can_open and c.can_close)) return true;
-    if ((o.len() + c.len()) % 3 != 0) return true;
-    return o.len() % 3 == 0 and c.len() % 3 == 0;
+    if ((o.span.len() + c.span.len()) % 3 != 0) return true;
+    return o.span.len() % 3 == 0 and c.span.len() % 3 == 0;
 }
 
 /// Runs the match phase over `items` (delimiter stack, rules 1–12),
@@ -5710,8 +5676,9 @@ fn emitInlines(
                 // discoverLinksAndImages).
                 const node = try doc.createNode(.link, lk.span, .{
                     .link = .{
+                        .inline_destination = if (lk.is_inline) lk.dest else null,
                         .href = try resolveEscapes(doc, lk.dest),
-                        .title = if (lk.title) |ts| try resolveEscapes(doc, ts) else null,
+                        .title = lk.title,
                     },
                 });
                 try doc.appendChild(current, node);
@@ -5726,7 +5693,7 @@ fn emitInlines(
                     .image = .{
                         .src = try resolveEscapes(doc, im.dest),
                         .alt = try flattenAlt(doc, im.children.items),
-                        .title = if (im.title) |ts| try resolveEscapes(doc, ts) else null,
+                        .title = im.title,
                     },
                 });
                 try doc.appendChild(current, node);
@@ -5802,7 +5769,7 @@ fn emitInlines(
                 // `cmark_clean_autolink`/`make_str_with_entities` decode
                 // them); the payload is arena-owned because of the prefix
                 // and the decoded copy (docs/AUTOLINKS.md §3).
-                const content = try resolveEntities(doc, al.content);
+                const content = try resolveEntities(doc, doc.text(al.content));
                 const href = if (al.is_email)
                     try std.fmt.allocPrint(doc.allocator(), "mailto:{s}", .{content})
                 else
@@ -5951,39 +5918,20 @@ fn emitTextRuns(doc: *document.Document, parent: *document.Node, span: source.Sp
 /// not consist entirely of spaces, one space is removed from the front and
 /// back. The result is copied into the document arena: it is the one text
 /// payload not borrowed from the source (docs/DOCUMENT-MODEL.md).
-fn normalizeCodeSpan(doc: *document.Document, content: source.Span) ParseError![]const u8 {
-    const bytes = doc.src.bytes;
-    if (content.isEmpty()) return "";
-
-    // Pass 1: normalized length (a line ending \n, \r\n, or \r is one
-    // space).
+fn normalizeCodeSpan(doc: *document.Document, bytes: []const u8) ParseError![]const u8 {
+    const buf = try doc.allocator().alloc(u8, bytes.len);
     var n: usize = 0;
-    var i = content.start;
-    while (i < content.end) : (i += 1) {
-        if (bytes[i] == '\r') {
-            if (i + 1 < content.end and bytes[i + 1] == '\n') i += 1;
-        }
-        n += 1;
+    var i: usize = 0;
+    while (i < bytes.len) : (n += 1) {
+        const len = lineEndingLen(bytes, i);
+        buf[n] = if (len == 0) bytes[i] else ' ';
+        i += @max(1, len);
     }
 
-    const buf = try doc.allocator().alloc(u8, n);
-    var k: usize = 0;
-    i = content.start;
-    while (i < content.end) : (i += 1) {
-        const b = bytes[i];
-        if (b == '\n' or b == '\r') {
-            if (b == '\r' and i + 1 < content.end and bytes[i + 1] == '\n') i += 1;
-            buf[k] = ' ';
-        } else {
-            buf[k] = b;
-        }
-        k += 1;
-    }
-
-    if (n >= 2 and buf[0] == ' ' and buf[n - 1] == ' ' and !allSpaces(buf)) {
+    if (n >= 2 and buf[0] == ' ' and buf[n - 1] == ' ' and !allSpaces(buf[0..n])) {
         return buf[1 .. n - 1];
     }
-    return buf;
+    return buf[0..n];
 }
 
 fn allSpaces(s: []const u8) bool {
@@ -6006,7 +5954,16 @@ fn allSpaces(s: []const u8) bool {
 /// cannot borrow the source because references are consumed. Line endings
 /// are kept verbatim (titles may span lines).
 fn resolveEscapes(doc: *document.Document, span: source.Span) ParseError![]const u8 {
-    const decoded = try resolveEntities(doc, span);
+    return resolveEscapedBytes(doc, doc.text(span));
+}
+
+fn resolveTitle(doc: *document.Document, lines: []const Paragraph.LineRef, title: ?source.Span) ParseError!?[]const u8 {
+    const span = title orelse return null;
+    return try resolveEscapedBytes(doc, try logicalBytes(doc, lines, span));
+}
+
+fn resolveEscapedBytes(doc: *document.Document, raw: []const u8) ParseError![]const u8 {
+    const decoded = try resolveEntities(doc, raw);
     var n: usize = 0;
     var i: usize = 0;
     while (i < decoded.len) : (i += 1) {
@@ -6035,18 +5992,17 @@ fn resolveEscapes(doc: *document.Document, span: source.Span) ParseError![]const
 /// arena-owned copy, or returns the borrowed source span when the span
 /// contains none. The common case (no `&` or no valid reference) borrows;
 /// only a span containing a reference allocates.
-fn resolveEntities(doc: *document.Document, span: source.Span) ParseError![]const u8 {
-    const bytes = doc.src.bytes;
-    var i = span.start;
-    while (i < span.end) : (i += 1) {
+fn resolveEntities(doc: *document.Document, bytes: []const u8) ParseError![]const u8 {
+    var i: usize = 0;
+    while (i < bytes.len) : (i += 1) {
         if (bytes[i] != '&') continue;
         if (entities.decodeAt(bytes, i) == null) continue;
         // A reference decodes here: build the arena copy from the start.
         var buf = std.ArrayList(u8).empty;
         defer buf.deinit(doc.allocator());
-        var run_start = span.start;
-        var j = span.start;
-        while (j < span.end) : (j += 1) {
+        var run_start: usize = 0;
+        var j: usize = 0;
+        while (j < bytes.len) : (j += 1) {
             if (bytes[j] == '&') {
                 if (entities.decodeAt(bytes, j)) |dec| {
                     try buf.appendSlice(doc.allocator(), bytes[run_start..j]);
@@ -6056,10 +6012,10 @@ fn resolveEntities(doc: *document.Document, span: source.Span) ParseError![]cons
                 }
             }
         }
-        try buf.appendSlice(doc.allocator(), bytes[run_start..span.end]);
+        try buf.appendSlice(doc.allocator(), bytes[run_start..]);
         return doc.allocator().dupe(u8, buf.items);
     }
-    return bytes[span.start..span.end];
+    return bytes;
 }
 
 fn emitText(doc: *document.Document, parent: *document.Node, span: source.Span, options: Options) ParseError!void {
@@ -6518,6 +6474,19 @@ test "markdown: tabs in list item and block quote markers" {
         try testing.expectEqual(@as(usize, 1), inner_item.children.items.len);
         try testing.expectEqual(document.Tag.paragraph, inner_item.children.items[0].tag);
         try testing.expectEqualStrings("baz", inner_item.children.items[0].children.items[0].data.text);
+    }
+}
+
+test "markdown: a blank after indented code separates items unless code continues" {
+    const Case = struct { input: []const u8, expected: []const u8 };
+    for ([_]Case{
+        .{ .input = "-     a\n\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n</code></pre>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n" },
+        .{ .input = "-     a\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n</code></pre>\n</li>\n<li>b</li>\n</ul>\n" },
+        .{ .input = "-     a\n\n      c\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n\nc\n</code></pre>\n</li>\n<li>b</li>\n</ul>\n" },
+    }) |case| {
+        var out = try renderMarkdownHtml(case.input);
+        defer out.deinit(testing.allocator);
+        try testing.expectEqualStrings(case.expected, out.items);
     }
 }
 
@@ -7306,6 +7275,42 @@ test "markdown: link text can span lines with a soft break inside" {
     try testing.expectEqual(document.Tag.soft_break, lnk.children.items[1].tag);
     // The link consumes the `(/u)` bytes; nothing literal leaks after it.
     try testing.expectEqual(source.Span{ .start = 0, .end = 9 }, lnk.span);
+}
+
+test "markdown: multiline content omits only consumed container prefixes" {
+    const Case = struct { input: []const u8, expected: []const u8 };
+    for ([_]Case{
+        .{ .input = "> `a\n> b`", .expected = "<blockquote>\n<p><code>a b</code></p>\n</blockquote>\n" },
+        .{ .input = "> `a\nlazy`", .expected = "<blockquote>\n<p><code>a lazy</code></p>\n</blockquote>\n" },
+        .{ .input = "- `a\n  b`", .expected = "<ul>\n<li><code>a b</code></li>\n</ul>\n" },
+        .{ .input = "- - `a\n    b > c`", .expected = "<ul>\n<li>\n<ul>\n<li><code>a b &gt; c</code></li>\n</ul>\n</li>\n</ul>\n" },
+        .{ .input = "> [x](u\n> \"t\")", .expected = "<blockquote>\n<p><a href=\"u\" title=\"t\">x</a></p>\n</blockquote>\n" },
+        .{ .input = "> [x]:\n> /u\n>\n> [x]", .expected = "<blockquote>\n<p><a href=\"/u\">x</a></p>\n</blockquote>\n" },
+        .{ .input = "> [x][a\n> b]\n>\n> [a b]: /u", .expected = "<blockquote>\n<p><a href=\"/u\">x</a></p>\n</blockquote>\n" },
+        .{ .input = "> [a\n> b]: /u\n> \"one\n> two\"\n\n[a b]", .expected = "<blockquote>\n</blockquote>\n<p><a href=\"/u\" title=\"one\ntwo\">a b</a></p>\n" },
+        .{ .input = "> ![`a\n> b`](img \"a\n> b\")", .expected = "<blockquote>\n<p><img src=\"img\" alt=\"a b\" title=\"a\nb\" /></p>\n</blockquote>\n" },
+    }) |case| {
+        var out = try renderMarkdownHtml(case.input);
+        defer out.deinit(testing.allocator);
+        try testing.expectEqualStrings(case.expected, out.items);
+    }
+}
+
+test "markdown: physical spans and logical payloads across quoted line endings" {
+    const oliver = @import("oliver.zig");
+    inline for (.{ "\n", "\r\n", "\r" }) |eol| {
+        const code = "`a" ++ eol ++ "> b`";
+        const link = "[x](" ++ eol ++ "> u \"a" ++ eol ++ "> b\")";
+        var result = try oliver.parse(testing.allocator, "> " ++ code ++ " " ++ link, .markdown, .{});
+        defer result.deinit();
+        const doc = &result.document;
+        const nodes = doc.root.children.items[0].children.items[0].children.items;
+        try testing.expectEqualStrings(code, doc.text(nodes[0].span));
+        try testing.expectEqualStrings("a b", nodes[0].data.code_span);
+        try testing.expectEqualStrings(link, doc.text(nodes[2].span));
+        try testing.expectEqualStrings("u", nodes[2].data.link.href);
+        try testing.expectEqualStrings("a" ++ eol ++ "b", nodes[2].data.link.title.?);
+    }
 }
 
 test "markdown: link title spans lines, destination does not" {
@@ -8097,6 +8102,40 @@ test "markdown: failed inline falls through to shortcut" {
     try testing.expectEqual(document.Tag.link, p.children.items[0].tag);
     try testing.expectEqualStrings("foo", p.children.items[0].children.items[0].data.text);
     try testing.expectEqualStrings("(not a link)", p.children.items[1].data.text);
+}
+
+test "markdown: full reference labels count code points, not bytes" {
+    inline for (.{ "a", "中", "🍎", "\x80" }) |unit| {
+        var input = std.ArrayList(u8).empty;
+        defer input.deinit(testing.allocator);
+        var label = std.ArrayList(u8).empty;
+        defer label.deinit(testing.allocator);
+        for (0..999) |_| try label.appendSlice(testing.allocator, unit);
+        try input.print(testing.allocator, "[{0s}]: /u\n\n[x][{0s}] ![y][{0s}]", .{label.items});
+        var ok = try renderMarkdownHtml(input.items);
+        defer ok.deinit(testing.allocator);
+        try testing.expectEqualStrings("<p><a href=\"/u\">x</a> <img src=\"/u\" alt=\"y\" /></p>\n", ok.items);
+
+        // A trailing space disappears in normalization, so the two length
+        // checks must reject independently of whether the keys would match.
+        input.clearRetainingCapacity();
+        try input.print(testing.allocator, "[{0s} ]: /too-long\n\n[{0s}]: /ok\n\n[x][{0s} ] ![y][{0s} ]", .{label.items});
+        var bad = try renderMarkdownHtml(input.items);
+        defer bad.deinit(testing.allocator);
+        try testing.expect(std.mem.indexOf(u8, bad.items, "/too-long") != null);
+        try testing.expect(std.mem.indexOf(u8, bad.items, "<a ") == null);
+        try testing.expect(std.mem.indexOf(u8, bad.items, "<img ") == null);
+    }
+}
+
+test "markdown: dense definitions retain first and last targets and multiline titles" {
+    var input = std.ArrayList(u8).empty;
+    defer input.deinit(testing.allocator);
+    try input.appendSlice(testing.allocator, "[0] [15999]\n\n[0]: /first\n\"two\nlines\"\n");
+    for (0..16000) |i| try input.print(testing.allocator, "[{d}]: /t\n", .{i});
+    var out = try renderMarkdownHtml(input.items);
+    defer out.deinit(testing.allocator);
+    try testing.expectEqualStrings("<p><a href=\"/first\" title=\"two\nlines\">0</a> <a href=\"/t\">15999</a></p>\n", out.items);
 }
 
 test "markdown: label normalization matches across whitespace and case" {
@@ -9912,6 +9951,18 @@ test "markdown: smartypants is off by default (extension)" {
     try testing.expectEqualStrings("<p>&quot;Hello,&quot; -- she said.</p>\n", out.items);
 }
 
+test "markdown: rule of three uses original runs even after a strong pair" {
+    var out = try renderMarkdownHtml("a***b****c\n\na****b***c\n\na**b*c\n\na***b***c");
+    defer out.deinit(testing.allocator);
+    try testing.expectEqualStrings(
+        "<p>a<em><strong>b</strong></em>*c</p>\n" ++
+            "<p>a*<em><strong>b</strong></em>c</p>\n" ++
+            "<p>a**b*c</p>\n" ++
+            "<p>a<em><strong>b</strong></em>c</p>\n",
+        out.items,
+    );
+}
+
 /// Parses `input` as Markdown (default options) and renders HTML.
 fn renderMarkdownHtml(input: []const u8) !std.ArrayList(u8) {
     const oliver = @import("oliver.zig");
@@ -9973,8 +10024,10 @@ test "markdown: whitespace-heavy candidate labels still resolve (issue #151)" {
     var input = std.ArrayList(u8).empty;
     defer input.deinit(testing.allocator);
     try input.appendSlice(testing.allocator, "[z y]: /u\n\n[z");
+    try input.appendNTimes(testing.allocator, ' ', 997);
+    try input.appendSlice(testing.allocator, "y]\n\n[a b c]\n\n[z");
     try input.appendNTimes(testing.allocator, ' ', 30000);
-    try input.appendSlice(testing.allocator, "y]\n\n[a b c]\n");
+    try input.appendSlice(testing.allocator, "y]\n");
 
     var out = try renderMarkdownHtml(input.items);
     defer out.deinit(testing.allocator);
@@ -9982,9 +10035,12 @@ test "markdown: whitespace-heavy candidate labels still resolve (issue #151)" {
     var expected = std.ArrayList(u8).empty;
     defer expected.deinit(testing.allocator);
     try expected.appendSlice(testing.allocator, "<p><a href=\"/u\">z");
-    try expected.appendNTimes(testing.allocator, ' ', 30000);
+    try expected.appendNTimes(testing.allocator, ' ', 997);
     // `a b c` normalizes longer than the only key (`z y`) — no match.
-    try expected.appendSlice(testing.allocator, "y</a></p>\n<p>[a b c]</p>\n");
+    try expected.appendSlice(testing.allocator, "y</a></p>\n<p>[a b c]</p>\n<p>[z");
+    // The 999-character syntax limit applies before whitespace collapse.
+    try expected.appendNTimes(testing.allocator, ' ', 30000);
+    try expected.appendSlice(testing.allocator, "y]</p>\n");
     try testing.expectEqualStrings(expected.items, out.items);
 }
 

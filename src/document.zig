@@ -628,6 +628,9 @@ pub const Image = struct {
 pub const Link = struct {
     href: []const u8,
     title: ?[]const u8,
+    /// Authored destination bytes in Document.src, excluding angle brackets.
+    /// Only inline Markdown links set this, including zero-length destinations.
+    inline_destination: ?source.Span = null,
 };
 
 pub const Node = struct {
