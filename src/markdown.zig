@@ -3642,8 +3642,8 @@ const RawHtmlItem = struct {
 const LinkItem = struct {
     span: source.Span,
     children: std.ArrayList(InlineItem),
-    dest: source.Span,
     is_inline: bool = false,
+    dest: source.Span,
     title: ?source.Span,
 };
 
@@ -4814,8 +4814,8 @@ fn discoverLinksAndImages(
                             .link = .{
                                 .span = .{ .start = open_start, .end = lp.paren_end },
                                 .children = children,
-                                .dest = lp.dest,
                                 .is_inline = true,
+                                .dest = lp.dest,
                                 .title = lp.title,
                             },
                         });
@@ -5712,8 +5712,8 @@ fn emitInlines(
                 // discoverLinksAndImages).
                 const node = try doc.createNode(.link, lk.span, .{
                     .link = .{
-                        .href = try resolveEscapes(doc, lk.dest),
                         .inline_destination = if (lk.is_inline) lk.dest else null,
+                        .href = try resolveEscapes(doc, lk.dest),
                         .title = if (lk.title) |ts| try resolveEscapes(doc, ts) else null,
                     },
                 });
