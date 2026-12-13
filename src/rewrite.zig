@@ -143,7 +143,12 @@ pub fn rewriteUrl(allocator: std.mem.Allocator, url: []const u8) ![]const u8 {
 /// between `oliver.parse` and `oliver.html.render`
 /// (`src/main.zig:renderWithDiag`).
 pub fn rewriteDocument(doc: *document.Document) !void {
-    var it = try document.Document.Iterator.init(doc.allocator(), doc.root);
+    try rewriteSubtree(doc, doc.root);
+    for (doc.footnotes.items) |note| try rewriteSubtree(doc, note.node);
+}
+
+fn rewriteSubtree(doc: *document.Document, root: *document.Node) !void {
+    var it = try document.Document.Iterator.init(doc.allocator(), root);
     defer it.deinit();
     while (try it.next()) |node| {
         switch (node.tag) {
