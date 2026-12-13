@@ -3643,6 +3643,7 @@ const LinkItem = struct {
     span: source.Span,
     children: std.ArrayList(InlineItem),
     dest: source.Span,
+    is_inline: bool = false,
     title: ?source.Span,
 };
 
@@ -4814,6 +4815,7 @@ fn discoverLinksAndImages(
                                 .span = .{ .start = open_start, .end = lp.paren_end },
                                 .children = children,
                                 .dest = lp.dest,
+                                .is_inline = true,
                                 .title = lp.title,
                             },
                         });
@@ -5711,6 +5713,7 @@ fn emitInlines(
                 const node = try doc.createNode(.link, lk.span, .{
                     .link = .{
                         .href = try resolveEscapes(doc, lk.dest),
+                        .inline_destination = if (lk.is_inline) lk.dest else null,
                         .title = if (lk.title) |ts| try resolveEscapes(doc, ts) else null,
                     },
                 });
