@@ -146,8 +146,8 @@ pub const RenderOptions = struct {
     /// Markdown `heading_ids` extension, docs/MARKDOWN-EXTENSIONS.md): a
     /// heading without an explicit IAL id gets a slug of its plain-text
     /// content (lowercased ASCII, non-word bytes dropped, whitespace runs
-    /// collapsed to `-`, leading/trailing `-` trimmed). Off by default so
-    /// the CommonMark corpus stays byte-exact.
+    /// collapsed to `-`, trailing `-` trimmed). An empty slug emits no id.
+    /// Off by default so the CommonMark corpus stays byte-exact.
     heading_ids: bool = false,
     /// How raw-content nodes are rendered: Markdown `.raw_html` inline
     /// tags, `.html_block` leaves (Markdown §4.6; Textile `==`/`notextile.`
@@ -1437,10 +1437,8 @@ fn writeDecodedText(gpa: std.mem.Allocator, out: *std.ArrayList(u8), text: []con
 
 /// GFM-style heading slug (docs/MARKDOWN-EXTENSIONS.md): lowercase ASCII
 /// letters; keep `a-z 0-9 _ -`; collapse every whitespace run into one `-`;
-/// drop everything else (including non-ASCII bytes); trim leading/trailing
-/// `-`. This is the §5.3 algorithm applied byte-wise, which reproduces the
-/// observed GitHub behavior for `Café résumé` → `caf-rsum` (accented bytes
-/// are not ASCII letters and are dropped).
+/// drop everything else (including non-ASCII bytes). Keep literal leading
+/// hyphens for compatibility with published anchors, but trim trailing ones.
 fn slugify(gpa: std.mem.Allocator, text: []const u8) ![]u8 {
     var buf = std.ArrayList(u8).empty;
     var pending_space = false;

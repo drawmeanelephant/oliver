@@ -212,13 +212,14 @@ Wraps text in `<del>` when it is surrounded by a matching pair of exactly
 
 ## 5. GFM-style heading ids (`render: heading_ids`)
 
-Auto-generated `id` attributes on every heading that has no explicit IAL
-id, following GFM §5.3 applied byte-wise:
+For a heading without an explicit IAL id, Oliver generates a slug from
+the heading text. If the slug is empty, Oliver omits the `id` attribute.
 
 1. Lowercase ASCII letters.
 2. Keep `a-z 0-9 _ -`; drop everything else (including non-ASCII bytes).
-3. Collapse every whitespace run into a single `-`.
-4. Trim leading/trailing `-`.
+3. Insert a single `-` for whitespace between retained characters.
+4. Trim trailing `-` characters. Keep literal leading hyphens so links
+   to previously published anchors continue to work.
 
 The slug is computed from the heading's **plain-text content**: text is
 entity-decoded, code spans contribute their normalized content, images
@@ -228,6 +229,8 @@ breaks become spaces, and raw HTML is skipped. Examples:
 | Heading | id |
 | --- | --- |
 | `## Hello, World!` | `hello-world` |
+| `# -A-` | `-a` |
+| `# 漢字` | no `id` |
 | `## Sub & More` | `sub-more` |
 | `## Café résumé` | `caf-rsum` |
 | `## Code ` + `` `span` `` + ` here` | `code-span-here` |

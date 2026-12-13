@@ -1999,6 +1999,10 @@ test "cli: --heading-ids renders GFM-style heading ids end to end" {
     defer allocator.free(hi_out);
     try testing.expect(std.mem.indexOf(u8, hi_out, "<h1 id=\"head\">Head</h1>") != null);
     try testing.expect(std.mem.indexOf(u8, hi_out, "<h2 id=\"a-quoted----heading\">") != null);
+
+    const edges = try renderWith(allocator, hi, "# -A-\n\n# 漢字\n");
+    defer allocator.free(edges);
+    try testing.expectEqualStrings("<h1 id=\"-a\">-A-</h1>\n<h1>漢字</h1>\n", edges);
 }
 
 test "cli: --frontmatter reaches the cooklang render path" {
