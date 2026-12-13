@@ -90,6 +90,12 @@ different labels (§6.3).
    are all inherited** from the reference-links slice; nothing new is
    invented here. Matching is on normalized strings: Unicode case fold
    (full, including multi-codepoint expansions) + whitespace collapse.
+   The cap counts Unicode code points before folding or whitespace
+   collapse, not UTF-8 bytes. It applies to definitions and to full,
+   collapsed, and shortcut labels. Each malformed byte counts as one.
+   Container prefixes are not part of a label. Definition lookup uses
+   the paragraph's ordered line ranges without scanning the remaining
+   definitions for each destination or title.
 2. **Entities decode in reference-image destinations/titles/alt** — the
    shared §2.5 machinery (docs/ENTITIES.md), same as links and inline
    images; the recorded "entities stay literal" divergence is gone.

@@ -3,11 +3,13 @@
 //! Public API shape (deliberately provisional):
 //!
 //! ```zig
-//! const result = try oliver.parse(allocator, source, .markdown, .{});
+//! var result = try oliver.parse(allocator, source, .markdown, .{});
 //! defer result.deinit();
-//! try oliver.html.render(allocator, &writer, &result.document, .{});
-//! // XHTML fragment serialization: same IR, different profile
-//! try oliver.html.render(allocator, &writer, &result.document, .{ .profile = .xhtml });
+//! var aw = std.Io.Writer.Allocating.init(allocator);
+//! defer aw.deinit();
+//! try oliver.html.render(allocator, &aw.writer, &result.document, .{});
+//! // This appends XHTML after the HTML. Use just one call for a single fragment.
+//! try oliver.html.render(allocator, &aw.writer, &result.document, .{ .profile = .xhtml });
 //! ```
 //!
 //! Guarantees:
@@ -161,6 +163,7 @@ pub fn parse(
         &diags,
     );
     result.document.src = .{ .bytes = fm.body };
+    result.document.root.span.end = @intCast(fm.body.len);
 
     switch (dialect) {
         .markdown => try markdown.parse(&result.document, &diags, options.markdown),
@@ -197,6 +200,96 @@ test "oliver: empty input parses to an empty document" {
     var result2 = try parse(std.testing.allocator, "", .textile, .{});
     defer result2.deinit();
     try std.testing.expectEqual(@as(usize, 0), result2.document.root.children.items.len);
+}
+
+test "oliver: node spans including the root address the exposed body" {
+    const Case = struct { input: []const u8, mode: frontmatter.Option, body: []const u8 };
+    for ([_]Case{
+        .{ .input = "x", .mode = .none, .body = "x" },
+        .{ .input = "---\na: b\n---\nx", .mode = .yaml, .body = "x" },
+        .{ .input = "+++\na = 1\n+++\nx", .mode = .toml, .body = "x" },
+        .{ .input = "---\na: b\n---\n", .mode = .yaml, .body = "" },
+    }) |case| {
+        for ([_]Dialect{ .markdown, .textile }) |dialect| {
+            var result = try parse(std.testing.allocator, case.input, dialect, .{ .frontmatter = case.mode });
+            defer result.deinit();
+            const doc = &result.document;
+            try std.testing.expectEqualStrings(case.body, doc.src.bytes);
+            try std.testing.expectEqualStrings(case.body, doc.text(doc.root.span));
+            var it = try document.Document.Iterator.init(std.testing.allocator, doc.root);
+            defer it.deinit();
+            while (try it.next()) |node| {
+                try std.testing.expect(node.span.start <= node.span.end and node.span.end <= case.body.len);
+            }
+        }
+    }
+}
+
+test "oliver: only active inline Markdown links expose authored destinations" {
+    const input =
+        \\    [example](guide.md)
+        \\
+        \\If a < b, see [Guide](<guide.md?view=all#setup> "Read me").
+        \\
+        \\[outer [inner] label](literal.md)
+        \\
+        \\[inner]: https://example.org
+        \\
+        \\![alt](img) <https://example.org> `[code](url)` [inner][] [ref][inner] [^n]
+        \\
+        \\[^n]: [note](foot.md)
+    ;
+    var result = try parse(std.testing.allocator, input, .markdown, .{ .markdown = .{ .footnotes = true } });
+    defer result.deinit();
+    const doc = &result.document;
+    var it = try document.Document.Iterator.init(std.testing.allocator, doc.root);
+    defer it.deinit();
+    var links: usize = 0;
+    while (try it.next()) |node| {
+        if (node.tag != .link) continue;
+        const link = node.data.link;
+        if (links == 0) {
+            try std.testing.expectEqualStrings("guide.md?view=all#setup", doc.text(link.inline_destination.?));
+            try std.testing.expectEqualStrings("[Guide](<guide.md?view=all#setup> \"Read me\")", doc.text(node.span));
+            try std.testing.expectEqualStrings("Read me", link.title.?);
+        } else {
+            try std.testing.expect(link.inline_destination == null);
+            try std.testing.expectEqualStrings("https://example.org", link.href);
+        }
+        links += 1;
+    }
+    try std.testing.expectEqual(4, links);
+    var note = try document.Document.Iterator.init(std.testing.allocator, doc.footnotes.items[0].node);
+    defer note.deinit();
+    while (try note.next()) |node| {
+        if (node.tag == .link) {
+            try std.testing.expectEqualStrings("foot.md", doc.text(node.data.link.inline_destination.?));
+            return;
+        }
+    }
+    return error.MissingNoteLink;
+}
+
+test "oliver: inline destination offsets are body-relative and preserve escapes and empty positions" {
+    const Case = struct { link: []const u8, start: u32, raw: []const u8, href: []const u8 };
+    for ([_]Case{
+        .{ .link = "[x]()", .start = 4, .raw = "", .href = "" },
+        .{ .link = "[x](<>)", .start = 5, .raw = "", .href = "" },
+        .{ .link = "[same](same 'same')", .start = 7, .raw = "same", .href = "same" },
+        .{ .link = "[文](a\\(b\\)&amp;c)", .start = 6, .raw = "a\\(b\\)&amp;c", .href = "a(b)&c" },
+    }) |case| {
+        const input = try std.mem.concat(std.testing.allocator, u8, &.{ "---\nx: y\n---\n", case.link });
+        defer std.testing.allocator.free(input);
+        var result = try parse(std.testing.allocator, input, .markdown, .{ .frontmatter = .yaml });
+        defer result.deinit();
+        const doc = &result.document;
+        const node = doc.root.children.items[0].children.items[0];
+        try std.testing.expectEqualStrings(case.link, doc.text(node.span));
+        const span = node.data.link.inline_destination.?;
+        try std.testing.expectEqual(case.start, span.start);
+        try std.testing.expectEqualStrings(case.raw, doc.text(span));
+        try std.testing.expectEqualStrings(case.href, node.data.link.href);
+    }
 }
 
 test "oliver: markdown frontmatter parses metadata and strips the body" {

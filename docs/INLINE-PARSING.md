@@ -17,6 +17,14 @@ span unit tests lock the behavior. Images share the link discovery pass
 semantics) and flatten their description to an arena-owned `alt` string;
 their algorithm is the separate contract docs/IMAGES-PARSING.md (also
 written before its code).
+
+Multiline code spans, link and image titles, and reference labels use
+the content ranges left by the block parser. Quote markers and list
+indentation are not content. Lazy continuations and literal `>` bytes
+remain intact. Code spans turn each line ending into one space; titles
+retain the original line endings. Node spans still cover the physical
+source, including intervening container prefixes.
+
 Code-span discovery (§6.6, the first delimiter-opacity rule) runs ahead
 of delimiter scanning: backtick strings are resolved and marked opaque
 before `*`/`_` runs are classified. Inline-link discovery is the second
