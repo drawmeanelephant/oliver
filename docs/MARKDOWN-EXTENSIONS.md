@@ -57,6 +57,9 @@ Hi[^note].
 </section>
 ```
 
+- `oliver render --footnotes` rewrites local `.md`, `.textile`, and `.cook`
+  link and image paths to `.html` in notes just as in the body. Queries
+  and fragments survive. The library renderer does not rewrite paths.
 - Labels match **exactly** (case-sensitive byte equality).
 - Render-side numbering is first-reference order, so the numbers follow the
   order the author references the notes, not the order of the definitions.
