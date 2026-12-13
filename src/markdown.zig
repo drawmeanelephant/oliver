@@ -587,12 +587,16 @@ pub fn parse(doc: *document.Document, diags: *std.ArrayList(diagnostic.Diagnosti
         if (indented) |*active| {
             if (matched == active.container_depth) {
                 if (isBlank(view.line.text)) {
+                    // Only continued code makes this a chunk separator rather
+                    // than a blank between sibling items or blocks.
+                    blank_seen = true;
                     try appendCodeContentLine(doc, &active.content, view, 4);
                     active.node.span.end = @intCast(view.line.content_end);
                     noteCoveredEnd(&span_end, view.line);
                     continue;
                 }
                 if (viewIndent(view) >= 4) {
+                    blank_seen = false;
                     try appendCodeContentLine(doc, &active.content, view, 4);
                     active.node.span.end = @intCast(view.line.content_end);
                     noteCoveredEnd(&span_end, view.line);
@@ -3631,6 +3635,7 @@ const RawHtmlItem = struct {
 const LinkItem = struct {
     span: source.Span,
     children: std.ArrayList(InlineItem),
+    is_inline: bool = false,
     dest: source.Span,
     title: ?[]const u8,
 };
@@ -4808,6 +4813,7 @@ fn discoverLinksAndImages(
                             .link = .{
                                 .span = .{ .start = open_start, .end = lp.paren_end },
                                 .children = children,
+                                .is_inline = true,
                                 .dest = lp.dest,
                                 .title = title,
                             },
@@ -5461,7 +5467,7 @@ fn processDelimiter(
 
     // The closer's key (length mod 3) is fixed at first processing and
     // applies to leftover re-loops (see Bottoms comment).
-    const m: usize = c.len() % 3;
+    const m = c.span.len() % 3;
 
     while (c.len() > 0 and c.can_close) {
         const bottom = bottoms.get(c.ch, m);
@@ -5521,8 +5527,8 @@ fn processDelimiter(
 /// and close; the constraint is identical for emphasis and strong emphasis.
 fn mod3Allowed(o: *const DelimiterRun, c: *const DelimiterRun) bool {
     if (!(o.can_open and o.can_close) and !(c.can_open and c.can_close)) return true;
-    if ((o.len() + c.len()) % 3 != 0) return true;
-    return o.len() % 3 == 0 and c.len() % 3 == 0;
+    if ((o.span.len() + c.span.len()) % 3 != 0) return true;
+    return o.span.len() % 3 == 0 and c.span.len() % 3 == 0;
 }
 
 /// Runs the match phase over `items` (delimiter stack, rules 1–12),
@@ -5670,6 +5676,7 @@ fn emitInlines(
                 // discoverLinksAndImages).
                 const node = try doc.createNode(.link, lk.span, .{
                     .link = .{
+                        .inline_destination = if (lk.is_inline) lk.dest else null,
                         .href = try resolveEscapes(doc, lk.dest),
                         .title = lk.title,
                     },
@@ -6467,6 +6474,19 @@ test "markdown: tabs in list item and block quote markers" {
         try testing.expectEqual(@as(usize, 1), inner_item.children.items.len);
         try testing.expectEqual(document.Tag.paragraph, inner_item.children.items[0].tag);
         try testing.expectEqualStrings("baz", inner_item.children.items[0].children.items[0].data.text);
+    }
+}
+
+test "markdown: a blank after indented code separates items unless code continues" {
+    const Case = struct { input: []const u8, expected: []const u8 };
+    for ([_]Case{
+        .{ .input = "-     a\n\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n</code></pre>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n" },
+        .{ .input = "-     a\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n</code></pre>\n</li>\n<li>b</li>\n</ul>\n" },
+        .{ .input = "-     a\n\n      c\n- b\n", .expected = "<ul>\n<li>\n<pre><code>a\n\nc\n</code></pre>\n</li>\n<li>b</li>\n</ul>\n" },
+    }) |case| {
+        var out = try renderMarkdownHtml(case.input);
+        defer out.deinit(testing.allocator);
+        try testing.expectEqualStrings(case.expected, out.items);
     }
 }
 
@@ -9929,6 +9949,18 @@ test "markdown: smartypants is off by default (extension)" {
     var out = aw.toArrayList();
     defer out.deinit(testing.allocator);
     try testing.expectEqualStrings("<p>&quot;Hello,&quot; -- she said.</p>\n", out.items);
+}
+
+test "markdown: rule of three uses original runs even after a strong pair" {
+    var out = try renderMarkdownHtml("a***b****c\n\na****b***c\n\na**b*c\n\na***b***c");
+    defer out.deinit(testing.allocator);
+    try testing.expectEqualStrings(
+        "<p>a<em><strong>b</strong></em>*c</p>\n" ++
+            "<p>a*<em><strong>b</strong></em>c</p>\n" ++
+            "<p>a**b*c</p>\n" ++
+            "<p>a<em><strong>b</strong></em>c</p>\n",
+        out.items,
+    );
 }
 
 /// Parses `input` as Markdown (default options) and renders HTML.

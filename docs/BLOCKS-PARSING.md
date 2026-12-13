@@ -148,7 +148,9 @@ thematic break). An empty list item cannot interrupt a paragraph.
 - **Tight vs loose.** A list is loose if any item pair is separated by a
   blank line, or if any item directly contains two block elements with a
   blank line between them. Paragraphs in a loose list render with `<p>`;
-  in a tight list they render without.
+  in a tight list they render without. A trailing blank after indented
+  code counts as a separator if another item or block follows. A blank
+  between two chunks of the same code block does not.
 - A list can interrupt a paragraph (bullet lists and ordered lists
   starting at 1).
 

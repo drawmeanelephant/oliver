@@ -60,13 +60,14 @@ rendering streams to any writer. No global state, deterministic output.
 ```zig
 const oliver = @import("oliver");
 
-const result = try oliver.parse(allocator, source_bytes, .markdown, .{});
+var result = try oliver.parse(allocator, source_bytes, .markdown, .{});
 defer result.deinit();
 
 var aw = std.Io.Writer.Allocating.init(allocator);
 defer aw.deinit();
-try oliver.html.render(allocator, &aw.writer, &result.document, .{});        // HTML
-try oliver.html.render(allocator, &aw.writer, &result.document, .{ .profile = .xhtml }); // XHTML
+try oliver.html.render(allocator, &aw.writer, &result.document, .{});
+// This appends XHTML after the HTML. Use just one call for a single fragment.
+try oliver.html.render(allocator, &aw.writer, &result.document, .{ .profile = .xhtml });
 ```
 
 Cooklang uses its own entry points (`oliver.cooklang.parse`,

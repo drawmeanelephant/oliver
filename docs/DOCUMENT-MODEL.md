@@ -132,6 +132,20 @@ entity decoding and the Textile character replacements
    (§6.5), so `data.autolink.label` is *not* escape-resolved — the
    payload is a verbatim arena copy (docs/AUTOLINKS.md §3).
 
+## Inline Markdown link destinations
+
+For an active inline Markdown `.link`, `node.data.link.inline_destination`
+is a half-open byte span in `doc.src.bytes` (the body after front matter
+removal). `doc.text(span)` returns the original spelling, including escapes
+and entities, without angle brackets, surrounding whitespace, or a title.
+`[x]()` and `[x](<>)` have a non-null, zero-length span just inside the
+parentheses or angle brackets, respectively. `node.span` still covers the
+entire link, and `href` still holds the resolved URL.
+
+Reference links and Textile links have `null` here. Images and autolinks
+have separate tags. To include footnotes, traverse each
+`doc.footnotes.items` entry's `node` as well as `doc.root`.
+
 ## Growth path
 
 Blocks: `table` (+ `table_row`, `table_cell`
