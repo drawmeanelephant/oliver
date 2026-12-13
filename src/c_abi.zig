@@ -301,7 +301,7 @@ fn renderImpl(
 
     var aw = std.Io.Writer.Allocating.init(a);
     defer aw.deinit();
-    try oliver.html.render(a, &aw.writer, &result.document, .{
+    oliver.html.render(a, &aw.writer, &result.document, .{
         .profile = switch (profile) {
             .html => .html,
             .xhtml => .xhtml,
@@ -314,7 +314,11 @@ fn renderImpl(
         },
         .heading_ids = heading_ids,
         .footnotes = footnotes,
-    });
+    }) catch |e| switch (e) {
+        // This writer only grows the caller-allocated buffer; it performs no I/O.
+        error.WriteFailed => return error.OutOfMemory,
+        else => return e,
+    };
 
     // Move the rendered bytes into an exactly-sized allocation so the
     // caller's free (which receives the returned len) matches the
@@ -378,10 +382,13 @@ fn testFree(ctx: ?*anyopaque, ptr: ?*anyopaque, size: usize) callconv(.c) void {
 const Tracker = struct {
     gpa: std.mem.Allocator,
     live: std.AutoHashMap(usize, usize),
+    remaining: usize = std.math.maxInt(usize),
 };
 
 fn trackAlloc(ctx: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
     const t: *Tracker = @ptrCast(@alignCast(ctx.?));
+    if (t.remaining == 0) return null;
+    t.remaining -= 1;
     const mem = t.gpa.alignedAlloc(u8, .fromByteUnits(16), size) catch return null;
     t.live.put(@intFromPtr(mem.ptr), size) catch {
         t.gpa.rawFree(mem, .fromByteUnits(16), @returnAddress());
@@ -550,6 +557,33 @@ test "c-abi: oliver_free releases the buffer through the same allocator" {
     try std.testing.expectEqual(@as(c_int, 0), buf.error_code);
     oliver_free(testFree, &arena, buf); // no-op under the arena; the contract is exercised
     try std.testing.expectEqual(@as(c_int, 0), buf.error_code);
+}
+
+test "c-abi: every failed allocation returns an empty error buffer and frees temporaries" {
+    var tracker = Tracker{
+        .gpa = std.testing.allocator,
+        .live = std.AutoHashMap(usize, usize).init(std.testing.allocator),
+    };
+    defer tracker.live.deinit();
+
+    for ([_][]const u8{ "x", "# Title\n\n[a](url)", "" }) |input| {
+        tracker.remaining = std.math.maxInt(usize);
+        const ok = oliver_render(trackAlloc, trackFree, &tracker, input.ptr, input.len, 0, 0, 0, 0, 0, 0, 0);
+        try std.testing.expectEqual(abiCode(.ok), ok.error_code);
+        oliver_free(trackFree, &tracker, ok);
+        try std.testing.expectEqual(0, tracker.live.count());
+
+        const allocations = std.math.maxInt(usize) - tracker.remaining;
+        for (0..allocations) |budget| {
+            tracker.remaining = budget;
+            const buf = oliver_render(trackAlloc, trackFree, &tracker, input.ptr, input.len, 0, 0, 0, 0, 0, 0, 0);
+            try std.testing.expectEqual(abiCode(.out_of_memory), buf.error_code);
+            try std.testing.expect(buf.data == null);
+            try std.testing.expectEqual(0, buf.len);
+            oliver_free(trackFree, &tracker, buf);
+            try std.testing.expectEqual(0, tracker.live.count());
+        }
+    }
 }
 
 test "c-abi: zero-length render returns null data; oliver_free stays a safe no-op" {

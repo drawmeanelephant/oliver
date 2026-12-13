@@ -66,7 +66,8 @@ of the ABI, per issue #96.
   sentinel never reaches the caller's `free`). `oliver_free` is a safe
   no-op for a null buffer.
 - On any error, `error_code` is non-zero, `data` is NULL, `len` is 0,
-  and there is nothing to free.
+  and there is nothing to free. A failed allocation returns
+  `OLIVER_ERR_OUT_OF_MEMORY` (2), including when the output buffer grows.
 - The input bytes are borrowed for the duration of the call only.
 - Documented failures return error codes; **internal bugs abort** the
   process (they never return garbage). The module maps every documented
