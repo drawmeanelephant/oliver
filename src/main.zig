@@ -1942,6 +1942,33 @@ test "cli: --raw-html is a render-only value flag with three policies" {
     try testing.expectError(error.Usage, parseArgs(&.{ "menu", "--from", "cooklang", "--raw-html", "escaped" }));
 }
 
+test "cli: footnotes rewrite local destinations but leave code, text and external URLs alone" {
+    const input =
+        \\Read[^a] and [^b].
+        \\
+        \\[^a]: [a](p.md?q=1#part) ![b](p.cook) [remote](https://example.org/p.md)
+        \\[^b]: ![c](p.textile#part) [d](p.cook) `[e](p.md)` p.md
+    ;
+    const cfg = try parseArgs(&.{ "render", "--from", "markdown", "--footnotes" });
+    const out = try renderWith(testing.allocator, cfg, input);
+    defer testing.allocator.free(out);
+    for ([_][]const u8{
+        "href=\"p.html?q=1#part\"",
+        "src=\"p.html\" alt=\"b\"",
+        "href=\"https://example.org/p.md\"",
+        "src=\"p.html#part\" alt=\"c\"",
+        "href=\"p.html\">d</a> <code>[e](p.md)</code> p.md",
+    }) |fragment| try testing.expect(std.mem.indexOf(u8, out, fragment) != null);
+
+    var result = try oliver.parse(testing.allocator, input, .markdown, .{ .markdown = .{ .footnotes = true } });
+    defer result.deinit();
+    var aw = std.Io.Writer.Allocating.init(testing.allocator);
+    defer aw.deinit();
+    try oliver.html.render(testing.allocator, &aw.writer, &result.document, .{ .footnotes = true });
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "href=\"p.md?q=1#part\"") != null);
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "src=\"p.cook\"") != null);
+}
+
 test "cli: --raw-html escapes and rejects raw content end to end" {
     const allocator = std.testing.allocator;
 

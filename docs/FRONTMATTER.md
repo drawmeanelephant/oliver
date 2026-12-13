@@ -45,7 +45,10 @@ diagnostic; Oliver never guesses.
   boundary removes the opening fence, the payload, and the closing
   fence from the bytes passed to the chosen parser. No frontend ever
   parses fence text; the clean body reaches Markdown, Textile, and
-  Cooklang identically.
+  Cooklang identically. Markdown and Textile node spans index the body
+  in `Document.src.bytes`, including the root span `[0, body.len)`.
+  Front matter spans and diagnostics from the pre-pass still index the
+  original input.
 - **Unclosed opener:** the opener is not front matter; the bytes reach
   the parser unchanged (an index-0 `---` stays a thematic break, etc.)
   and the `unclosed-frontmatter` diagnostic fires — the Cooklang
