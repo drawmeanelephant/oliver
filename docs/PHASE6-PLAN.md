@@ -1,3 +1,7 @@
+---
+title: Phase 6 implementation plan
+---
+
 # Phase 6 — Rotkeeper Boundary Rationalization (S1–S5) — Plan & Notes
 
 **Status:** planning only, no code changes yet  
@@ -170,7 +174,7 @@ printf '[x](https://example.com/foo.md)\n' | oliver render --from markdown | gre
 ```
 Plus contract-corpus: `contract-inline.md` lines like `[Internal](my-first-page.md)` → `my-first-page.html`.
 
-### Where to implement
+### Where to implement link rewriting
 * In `src/main.zig:renderWithDiag` after `try oliver.parse(...)` and before `try oliver.html.render(...)`. Check if `cfg` actually needs a pass — always run for `render`, since the cost is one traversal and no flag is needed (probe caches `OLIVER_REWRITES` = true to skip GAWK).
 
 ---

@@ -1,4 +1,5 @@
 ---
+title: Feature matrix
 published_at: 2026-08-14T00:00:00Z
 summary: "Oliver's feature matrix: implemented, planned, and deferred items across the Markdown frontend."
 ---

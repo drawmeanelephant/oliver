@@ -1,3 +1,7 @@
+---
+title: Publication plan contract
+---
+
 # Publication plan (schema v1)
 
 **Status:** normative first declaration slice. `boris plan --profile PATH`

@@ -1,3 +1,7 @@
+---
+title: Publication model contract
+---
+
 # Publication model: facts, provenance, projections, and claims
 
 **Status:** normative conceptual contract

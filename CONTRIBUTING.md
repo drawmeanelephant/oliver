@@ -5,7 +5,7 @@ reports, fixes, docs, tests, features, and honest questions. You don't need
 permission to help, and you don't need to be an expert. If something looks
 wrong or confusing, that is useful signal: please tell us.
 
-Oliver is the Markdown library Boris renders with.
+Oliver parses Markdown, Textile and Cooklang. [Boris](https://drawmeanelephant.github.io/boris/) uses Oliver to render its documentation.
 
 ## Getting set up
 

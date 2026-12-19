@@ -1,39 +1,49 @@
 # Oliver
 
-A small, freestanding markup parsing and rendering library in Zig.
+[![CI](https://github.com/drawmeanelephant/oliver/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/drawmeanelephant/oliver/actions/workflows/ci.yml)
+[![Documentation](https://github.com/drawmeanelephant/oliver/actions/workflows/github-pages.yml/badge.svg?branch=main)](https://drawmeanelephant.github.io/oliver/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8c2323)](LICENSE)
 
-```text
-Markdown ──> normalized typed document ──> deterministic HTML / XHTML
-Textile ───> normalized typed document ──> deterministic HTML / XHTML
-Cooklang ──> typed Recipe (its own model) ─> deterministic HTML / XHTML policy
+**Parse Markdown, Textile and Cooklang in Zig.** Render HTML or XHTML,
+inspect a typed document, or scale a recipe without losing its units.
+Use Oliver as a freestanding Zig library, call it through the stable C ABI,
+or pipe text through the CLI.
+
+[Documentation](https://drawmeanelephant.github.io/oliver/) ·
+[Download CLI](https://github.com/drawmeanelephant/oliver/releases/tag/builds) ·
+[Zig API](#library-use) · [C example](examples/c_example.c) ·
+[Contributing](CONTRIBUTING.md)
+
+## Try it
+
+With [Oliver on your path](#prebuilt-binaries), try the same heading in two formats.
+
+```sh
+printf '# Olive oil\n' | oliver render --from markdown
+printf 'h1. Olive oil\n' | oliver render --from textile
 ```
 
-Oliver parses a byte slice into a typed document (or, for Cooklang, a typed
-Recipe) and renders it deterministically. No filesystem, templates, site
-graphs, plugins, or publication — consumers build that around Oliver. Knap,
-a template language that emits Markdown, is not a frontend
-([docs/KNAP.md](docs/KNAP.md)). Oliver is a clean-room implementation of
-the behavior specified by CommonMark, published Textile syntax
-documentation, and the Cooklang specification and canonical corpus
-([docs/CLEANROOM.md](docs/CLEANROOM.md)).
+Both print `<h1>Olive oil</h1>`. Markdown and Textile share a document
+model and renderer. Cooklang has a separate recipe model that lets you
+work directly with ingredients, cookware and timers.
 
-The name honors Oliver, the Weimaraner of Dean Allen, who created Textile
-and photographed his dog daily at
-[textism.com](http://textism.com/oliver/daily/about.html).
+```sh
+printf '%s\n' 'Add @oil{2%tbsp}.' | oliver scale --from cooklang --factor 3
+```
 
-## Status
+The scaled recipe reads `Add @oil{6%tbsp}.`
 
-- **Markdown**: full CommonMark 0.31.2 conformance — 652/652 normative corpus
-  examples pass byte-for-byte. GFM tables built in; footnotes, definition
-  lists, heading attributes, strikethrough, task lists, wikilinks, callouts,
-  smart typography, and front matter available opt-in.
-- **Textile**: headings, lists, tables, phrase modifiers, images, attributes,
-  footnotes, character replacements, `notextile.` passthrough.
-- **Cooklang**: typed Recipe model passing the official canonical corpus
-  60/60, plus canonical serialization, exact-rational scaling, and menu views.
+## Format support
 
-Details: [docs/CAPABILITIES.md](docs/CAPABILITIES.md) and
-[docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md).
+| Input | What you can do | Coverage |
+| --- | --- | --- |
+| [Markdown](docs/MARKDOWN-EXTENSIONS.md) | Render CommonMark and pipe tables. Opt into footnotes, task lists, wikilinks, callouts, smart typography and more. | CommonMark 0.31.2 · **652/652** byte-exact |
+| [Textile](docs/TEXTILE-PARITY.md) | Use phrase modifiers, attributes, footnotes, images, tables with spans and raw passthrough. | [Textile fixtures](docs/TESTS.md) |
+| [Cooklang](docs/COOKLANG.md) | Scale quantities with exact fractions, serialize recipes, export JSON and build menu views. | Canonical corpus · **60/60** |
+
+See [capabilities](docs/CAPABILITIES.md) and the [feature matrix](docs/FEATURE-MATRIX.md)
+for details. The library has no filesystem access or global state. Your
+application handles templates, file resolution and publishing.
 
 ## Building and testing
 
@@ -44,8 +54,9 @@ verified toolchain).
 ```bash
 zig build test                                  # all test suites
 zig build                                       # library + CLI into zig-out/
-zig build spec-conformance -- spec.txt          # CommonMark scorecard
-zig build cooklang-conformance -- canonical.yaml  # Cooklang corpus
+zig build cooklang-conformance                  # vendored Cooklang corpus
+curl -fsSL https://spec.commonmark.org/0.31.2/spec.txt -o spec.txt
+zig build spec-conformance -- spec.txt --gate
 ```
 
 The spec harness verifies the official corpus by SHA-256 and classifies every
@@ -54,10 +65,11 @@ regression wall ([docs/TESTS.md](docs/TESTS.md)).
 
 ## Library use
 
-The caller supplies the allocator; documents own an arena and borrow the input;
-rendering streams to any writer. No global state, deterministic output.
+Keep the input bytes alive until `result.deinit()`. Oliver owns the document
+arena and streams output to the writer you supply.
 
 ```zig
+const std = @import("std");
 const oliver = @import("oliver");
 
 var result = try oliver.parse(allocator, source_bytes, .markdown, .{});
@@ -66,9 +78,9 @@ defer result.deinit();
 var aw = std.Io.Writer.Allocating.init(allocator);
 defer aw.deinit();
 try oliver.html.render(allocator, &aw.writer, &result.document, .{});
-// This appends XHTML after the HTML. Use just one call for a single fragment.
-try oliver.html.render(allocator, &aw.writer, &result.document, .{ .profile = .xhtml });
 ```
+
+Pass `.{ .profile = .xhtml }` as the last argument for XHTML.
 
 Cooklang uses its own entry points (`oliver.cooklang.parse`,
 `cooklang_html.render`, `cooklang_serialize.serialize`, `cooklang_scale`,
@@ -111,7 +123,7 @@ normally go to stderr; if stderr fails, the error message goes to stdout.
 ## Prebuilt binaries
 
 A rolling `builds` release carries ReleaseSafe, statically linked CLI binaries
-for linux/macOS (x86_64, aarch64) and Windows (x86_64), rebuilt and
+for Linux/macOS (x86_64, aarch64) and Windows (x86_64), rebuilt and
 smoke-tested natively on every push to `main`:
 
 ```text
@@ -121,9 +133,13 @@ https://github.com/drawmeanelephant/oliver/releases/download/builds/oliver-<os>-
 `sha256sums.txt` verifies assets; each binary embeds its source commit
 (`oliver --version` prints it) so pinned downloads can be asserted.
 
-## Documentation
+## Project
 
-Full documentation lives in [docs/index.md](docs/index.md) — capabilities,
-architecture, document model, parsing contracts per feature, test
-conventions, and the work ledger. It publishes to GitHub Pages
-([docs/github-pages.md](docs/github-pages.md)).
+Read the [documentation](https://drawmeanelephant.github.io/oliver/),
+[architecture](docs/ARCHITECTURE.md) and [clean-room rules](docs/CLEANROOM.md)
+before adding syntax. [Report bugs](https://github.com/drawmeanelephant/oliver/issues/new/choose)
+with a small input and the output you expected. [Report security issues privately](SECURITY.md).
+
+Oliver takes its name from the Weimaraner of Dean Allen, who created Textile
+and photographed his dog daily at [Textism](http://textism.com/oliver/daily/about.html).
+Oliver is distributed under the [MIT license](LICENSE).

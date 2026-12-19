@@ -1,4 +1,5 @@
 ---
+title: Block parsing
 published_at: 2026-08-12T00:00:00Z
 summary: "Contract for Oliver's container-block algorithm: block quotes and lists share the container stack (CommonMark section 5)."
 ---

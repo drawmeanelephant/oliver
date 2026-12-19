@@ -1,4 +1,5 @@
 ---
+title: HTML 4.01 Strict output profile
 published_at: 2026-09-27T00:00:00Z
 summary: "HTML 4.01 Strict fragment output: mappings, semantic tradeoffs, fail-closed cases, and the hermetic validation gate."
 ---

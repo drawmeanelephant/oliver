@@ -1,3 +1,7 @@
+---
+title: Publication Touch Atlas contract
+---
+
 # Publication Touch Atlas (schema v1)
 
 **Status:** implemented first slice

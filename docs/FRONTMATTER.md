@@ -1,4 +1,5 @@
 ---
+title: Front matter (extension)
 published_at: 2026-08-16T00:00:00Z
 summary: Contract for YAML/TOML front-matter extraction with a parsed metadata object for all three frontends (shipped, issue #66).
 ---

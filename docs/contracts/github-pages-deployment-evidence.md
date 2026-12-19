@@ -1,3 +1,7 @@
+---
+title: Deployment evidence contract
+---
+
 # GitHub Pages deployment evidence (schema v1)
 
 **Status:** normative post-deploy observation contract for the optional

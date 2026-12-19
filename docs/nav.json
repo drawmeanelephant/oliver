@@ -180,33 +180,33 @@
         },
         {
           "file": "OBSIDIAN-EXTENSIONS.md",
-          "title": "Obsidian-flavor extensions (planned)",
+          "title": "Obsidian-flavor extensions",
           "audience": "dev",
-          "summary": "Planned opt-in highlights, math, comments, embeds, callout folds, and the obsidian preset: scope, surface, model impact, non-goals (issue #189)."
+          "summary": "Opt-in highlights, math, comments, embeds, callout folds, and the obsidian preset: scope, surface, model impact, non-goals (issue #189)."
         },
         {
           "file": "HIGHLIGHTS.md",
-          "title": "Highlights (planned)",
+          "title": "Highlights",
           "audience": "dev",
-          "summary": "Planned `==text==` / `==🔴text==` highlight extension: delimiter rules, color markers, rendering per profile (issue #189)."
+          "summary": "`==text==` / `==🔴text==` highlight extension: delimiter rules, color markers, rendering per profile (issue #189)."
         },
         {
           "file": "MATH.md",
-          "title": "Math (planned)",
+          "title": "Math",
           "audience": "dev",
-          "summary": "Planned `$…$` / `$$…$$` math extension: Pandoc tex_math_dollars disambiguation, code-span precedence, passthrough rendering (issue #189)."
+          "summary": "`$…$` / `$$…$$` math extension: Pandoc tex_math_dollars disambiguation, code-span precedence, passthrough rendering (issue #189)."
         },
         {
           "file": "COMMENTS.md",
-          "title": "Comments (planned)",
+          "title": "Comments",
           "audience": "dev",
-          "summary": "Planned `%%…%%` comment extension: inline and block extent, removal semantics, the unclosed-comment diagnostic (issue #189)."
+          "summary": "`%%…%%` comment extension: inline and block extent, removal semantics, the unclosed-comment diagnostic (issue #189)."
         },
         {
           "file": "EMBEDS.md",
-          "title": "Embeds (planned)",
+          "title": "Embeds",
           "audience": "dev",
-          "summary": "Planned parse-only `![[target]]` embed extension sharing the wikilink grammar, plus the embed resolver policy (issue #189)."
+          "summary": "Parse-only `![[target]]` embed extension sharing the wikilink grammar, plus the embed resolver policy (issue #189)."
         },
         {
           "file": "IMAGES-MISSION.md",

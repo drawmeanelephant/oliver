@@ -1,3 +1,7 @@
+---
+title: Publication checks contract
+---
+
 # Publication checks evidence (schema v1)
 
 **Status:** normative target-local publication evidence contract

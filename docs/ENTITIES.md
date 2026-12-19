@@ -1,4 +1,5 @@
 ---
+title: Entities
 published_at: 2026-08-12T00:00:00Z
 summary: "Contract for CommonMark section 2.5 entity and numeric character references: implemented, scorecard 17/17."
 ---

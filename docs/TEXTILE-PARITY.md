@@ -1,4 +1,5 @@
 ---
+title: Textile parity audit
 published_at: 2026-08-13T00:00:00Z
 summary: "Textile has no normative corpus, so its quality bar is a fixture audit: the parity audit holds the frontend to documented expectations."
 ---

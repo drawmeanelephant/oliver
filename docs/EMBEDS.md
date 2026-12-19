@@ -1,4 +1,5 @@
 ---
+title: Embeds
 published_at: 2026-10-16T00:00:00Z
 summary: "Opt-in Obsidian embed extension (![[target]] / ![[target|alias]]) in the Markdown frontend: parse-only typed node sharing the wikilink grammar, plus the embed resolver render policy (issue #189)."
 ---

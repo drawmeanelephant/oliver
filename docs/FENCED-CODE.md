@@ -1,4 +1,5 @@
 ---
+title: Fenced code
 published_at: 2026-08-12T00:00:00Z
 summary: Implementation contract for CommonMark section 4.5 fenced code blocks.
 ---

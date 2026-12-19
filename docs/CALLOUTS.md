@@ -1,4 +1,5 @@
 ---
+title: Callouts (extension)
 published_at: 2026-08-16T00:00:00Z
 summary: Contract for the opt-in Obsidian-style callout extension (> [!note]) in the Markdown frontend — implemented (issue #65).
 ---

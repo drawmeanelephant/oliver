@@ -5,14 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{title}} · Oliver</title>
   <link rel="stylesheet" href="{{asset-url assets/css/oliver.css}}">
+  <link rel="icon" type="image/svg+xml" href="{{asset-url assets/favicon.svg}}">
+  {{head}}
 </head>
 <body class="txp-body">
 <div class="txp-container">
   <header class="txp-header">
     <div class="txp-branding">
-      <p class="txp-site-name">Oliver<span class="txp-amp">&amp;</span>docs</p>
-      <p class="txp-tagline">A small, freestanding markup parsing and rendering library in Zig.</p>
+      <p class="txp-site-name"><a href="https://drawmeanelephant.github.io/oliver/">Oliver<span class="txp-amp">&amp;</span>docs</a></p>
+      <p class="txp-tagline">Markdown, Textile and Cooklang in Zig.</p>
     </div>
+    <nav class="shortcuts" aria-label="Quick links">
+      <a href="#site-search-input">Search</a>
+      <a href="#documentation">All docs</a>
+      <a href="https://github.com/drawmeanelephant/oliver/releases/tag/builds">Download</a>
+      <a href="https://github.com/drawmeanelephant/oliver">GitHub</a>
+    </nav>
   </header>
   <div class="txp-layout-body">
     <article class="txp-content">
@@ -27,13 +35,13 @@
       <div class="txp-widget">
         <h2 class="txp-widget-title" id="search">Search</h2>
         <section class="site-search" data-boris-search-ui aria-labelledby="site-search-label">
-          <form action="_boris/search/" method="get" role="search" data-boris-search-form>
+          <form action="{{asset-url assets/search.html}}" method="get" role="search" data-boris-search-form>
             <label class="site-search__label" id="site-search-label" for="site-search-input">Search the documentation</label>
             <div class="site-search__controls">
               <input id="site-search-input" name="q" type="search" autocomplete="off" placeholder="Search…" spellcheck="false">
             </div>
           </form>
-          <p class="site-search__status" data-boris-search-status role="status" aria-live="polite">Loading search…</p>
+          <p class="site-search__status" data-boris-search-status role="status" aria-live="polite"></p>
           <ol class="site-search__results" data-boris-search-results aria-label="Search results"></ol>
           <noscript><p class="site-search__fallback">Search needs JavaScript in this static site. Use the Documentation menu.</p></noscript>
         </section>
@@ -52,24 +60,14 @@
           <div class="txp-status-row"><span class="txp-status-key">CommonMark 0.31.2</span><span class="txp-status-val">652/652</span></div>
           <div class="txp-status-row"><span class="txp-status-key">Cooklang canonical</span><span class="txp-status-val">60/60</span></div>
           <div class="txp-status-row"><span class="txp-status-key">Textile fixture wall</span><span class="txp-status-val">green</span></div>
-          <div class="txp-status-row"><span class="txp-status-key">Test suite</span><span class="txp-status-val">394/394</span></div>
         </div>
-        <p class="txp-small-text">The walls gate every push. Snapshot from the docs home.</p>
-      </div>
-      <div class="txp-widget">
-        <h2 class="txp-widget-title" id="about-oliver">About Oliver</h2>
-        <p>Oliver is a small, freestanding markup parsing and rendering library in Zig: Markdown, Textile, and Cooklang in, deterministic HTML out.</p>
-      </div>
-      <div class="txp-widget">
-        <h2 class="txp-widget-title" id="publication">Publication</h2>
-        <p>This documentation is built with a pinned Boris binary and published to GitHub Pages. The publication guide, contracts, and pipeline are in the Documentation menu.</p>
+        <p class="txp-small-text"><a href="https://github.com/drawmeanelephant/oliver/actions/workflows/ci.yml">Latest test results</a></p>
       </div>
     </aside>
   </div>
   <footer class="txp-footer">
-    <p class="txp-footer-line">Oliver documentation · deterministic markup in, typed documents out</p>
+    <p class="txp-footer-line">Oliver <strong data-version>main</strong> · built with Boris</p>
     <p class="txp-footer-line"><a href="//drawmeanelephant.github.io/boris/">Boris docs</a> · <a href="https://drawmeanelephant.github.io/oliver/">Oliver docs</a> · <a href="https://solipsist.filed.fyi">Solipsist</a></p>
-    <p class="txp-footer-meta">GitHub Pages · oliver theme · built with Boris</p>
   </footer>
 </div>
 <script>
@@ -90,11 +88,10 @@
       const marker = href.lastIndexOf("assets/");
       return marker >= 0 ? href.slice(0, marker) : "";
     })();
-    if (form) form.action = siteRootPrefix + "_boris/search/";
     const indexUrl = new URL(siteRootPrefix + "_boris/search/search-index.json", document.baseURI);
     const expectedFormat = "boris-rendered-search-index";
     const expectedSchema = 1;
-    let documents = [];
+    let documents = null;
     const normalize = value => String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
     const fields = section => [section.heading, section.text, section.code].map(normalize);
     const excerpt = (section, terms) => {
@@ -116,17 +113,20 @@
           if (values[1].includes(term)) score += 2;
           if (values[2].includes(term)) score += 1;
         });
-        if (section.level === 1) score += 1;
+        if (score && section.level === 1) score += 1;
         if (phrase && (title.includes(phrase) || values.some(value => value.includes(phrase)))) score += 5;
         if (score && (!best || score > best.score)) best = { doc, section, sectionIndex, score };
       });
       return best;
     };
     const setStatus = message => { status.textContent = message; };
+    setStatus("Loading search…");
     const render = () => {
       results.replaceChildren();
+      if (!documents) return;
       const query = normalize(input.value);
-      if (!query) { setStatus(documents.length ? "Type to search the site." : "Search index unavailable."); return; }
+      if (!documents.length) { setStatus("Search index unavailable."); return; }
+      if (!query) { setStatus("Type to search the site."); return; }
       const terms = query.split(" ").filter(Boolean);
       const matches = documents.map(doc => scoreDocument(doc, terms, query)).filter(Boolean).sort((a, b) => b.score - a.score || String(a.doc.path).localeCompare(String(b.doc.path)) || a.sectionIndex - b.sectionIndex);
       if (!matches.length) { setStatus("No results. Try a different search."); return; }
@@ -140,7 +140,7 @@
         link.append(title, path, text); item.append(link); results.append(item);
       });
     };
-    form.addEventListener("submit", event => { event.preventDefault(); render(); input.focus(); });
+    form.addEventListener("submit", event => { if (documents?.length) { event.preventDefault(); render(); input.focus(); } });
     input.addEventListener("input", render);
     document.addEventListener("keydown", event => {
       if (event.key === "/" && document.activeElement !== input && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { event.preventDefault(); input.focus(); }

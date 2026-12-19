@@ -1,4 +1,5 @@
 ---
+title: Cooklang design contract
 published_at: 2026-08-13T00:00:00Z
 summary: "Design and provenance contract for the first-class Cooklang (.cook) frontend: bytes in, a typed Recipe out."
 ---

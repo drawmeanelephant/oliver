@@ -1,9 +1,15 @@
+---
+title: Publication profile contract
+---
+
 # Publication profile (schema v1, GitHub Pages declaration slice)
 
-**Status:** normative parser and static-plan contract. Boris accepts an
-explicit profile only through the stdout-only `boris plan --profile PATH`
-declaration command; profile execution is not available in this slice. The
-internal API and plan command parse and validate a selected local profile only;
+**Scope** — This records the original declaration format. For the current
+Oliver build, see the [Pages guide](../github-pages.html). The pinned Boris
+also supports target `static` and `head` settings and can execute an HTML
+profile with RSS via `validate --profile` and `build --profile`.
+
+The internal API and plan command parse and validate a selected local profile only;
 they do not discover content, create outputs, read environment variables,
 contact a network service, or invoke a publisher. See the
 [publication-plan contract](publication-plan.html) for the declaration format.

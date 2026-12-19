@@ -1,3 +1,7 @@
+---
+title: Publication Proof Pack contract
+---
+
 # Publication Proof Pack (schema v1)
 
 **Status:** implemented and shipped (first slice)

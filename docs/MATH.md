@@ -1,4 +1,5 @@
 ---
+title: Math
 published_at: 2026-10-16T00:00:00Z
 summary: "Opt-in TeX math extension ($…$, $$…$$, fenced $$ blocks) in the Markdown frontend: Pandoc's tex_math_dollars disambiguation, code-span precedence, model, and passthrough rendering (issue #189)."
 ---

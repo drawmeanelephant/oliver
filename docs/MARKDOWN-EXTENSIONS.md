@@ -1,3 +1,7 @@
+---
+title: Markdown extensions
+---
+
 # Markdown extensions (footnotes, definition lists, heading attributes, strikethrough)
 
 **Status:** implemented — opt-in Markdown dialect extensions  \

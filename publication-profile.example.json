@@ -5,7 +5,7 @@
   "site": {
     "url": "https://drawmeanelephant.github.io/oliver",
     "title": "Oliver documentation",
-    "description": "Oliver is a small, freestanding markup parsing and rendering library in Zig."
+    "description": "Parse Markdown, Textile and Cooklang in Zig. Render HTML or XHTML, inspect typed documents and scale recipes."
   },
   "publication": {
     "target": "github-pages",
@@ -19,10 +19,41 @@
       "output": "dist",
       "public": true,
       "theme": "themes/oliver",
-      "sitemap": { "path": "sitemap.xml" },
-      "rss": { "path": "rss.xml", "limit": 20 },
-      "llms": { "path": "llms.txt" },
-      "static": { "dir": "static" }
+      "sitemap": {
+        "path": "sitemap.xml"
+      },
+      "rss": {
+        "path": "rss.xml",
+        "limit": 20
+      },
+      "llms": {
+        "path": "llms.txt"
+      },
+      "static": {
+        "dir": "static"
+      },
+      "head": {
+        "enabled": true,
+        "base_url": "https://drawmeanelephant.github.io/oliver",
+        "defaults": {
+          "description": "Parse Markdown, Textile and Cooklang in Zig. Render HTML or XHTML, inspect typed documents and scale recipes.",
+          "image": {
+            "source": "static",
+            "path": "og-card.png",
+            "alt": "Oliver \u2014 Markdown, Textile and Cooklang in Zig"
+          },
+          "twitter_card": "summary_large_image"
+        },
+        "pages": [
+          {
+            "id": "index",
+            "values": {
+              "title": "Oliver documentation",
+              "type": "website"
+            }
+          }
+        ]
+      }
     }
   ]
 }

@@ -1,4 +1,5 @@
 ---
+title: Wikilinks (extension)
 published_at: 2026-08-16T00:00:00Z
 summary: "The opt-in modular wikilinks extension ([[target]] / [[target|label]]) in the Markdown frontend: shape, precedence, fallbacks, and the resolver policy."
 ---

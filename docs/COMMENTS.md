@@ -1,4 +1,5 @@
 ---
+title: Comments
 published_at: 2026-10-16T00:00:00Z
 summary: "Opt-in Obsidian comment extension (%%…%% inline and block) in the Markdown frontend: marker rules, block extent, removal semantics, and the unclosed-comment diagnostic (issue #189)."
 ---
