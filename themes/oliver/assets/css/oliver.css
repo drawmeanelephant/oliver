@@ -107,8 +107,9 @@ body.txp-body {
   transition: color 0.15s ease-in-out;
 }
 
-.txp-site-name a:hover {
-  color: #ffcccc;
+.txp-header a:hover {
+  color: #ffaaa0;
+  background: transparent;
 }
 
 .txp-amp {
@@ -806,7 +807,6 @@ hr {
 }
 
 .shortcuts a { color: var(--txp-header-text); text-underline-offset: 5px; }
-.shortcuts a:hover { color: #ffaaa0; }
 #site-search-input { scroll-margin-top: 6rem; }
 @media (max-width: 860px) {
   .shortcuts { padding-inline: 20px; gap: 0.25rem 0.9rem; }
