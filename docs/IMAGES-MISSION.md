@@ -1,4 +1,5 @@
 ---
+title: Images mission brief
 published_at: 2026-08-12T00:00:00Z
 summary: Operational brief for a delegated agent implementing the inline-images slice of Oliver's Markdown frontend (section 6.7).
 ---

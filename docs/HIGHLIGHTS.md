@@ -1,4 +1,5 @@
 ---
+title: Highlights
 published_at: 2026-10-16T00:00:00Z
 summary: "Opt-in Obsidian highlight extension (==text==, colored ==🔴text==) in the Markdown frontend: delimiter rules, color markers, model, rendering per profile (issue #189)."
 ---

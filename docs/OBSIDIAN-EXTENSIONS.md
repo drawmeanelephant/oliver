@@ -1,4 +1,5 @@
 ---
+title: Obsidian-flavor extensions
 published_at: 2026-10-16T00:00:00Z
 summary: "Opt-in Obsidian-flavor Markdown extensions — highlights, math, comments, embeds, callout folds — plus the obsidian preset: scope, surface, model impact, and recorded non-goals (issue #189)."
 ---

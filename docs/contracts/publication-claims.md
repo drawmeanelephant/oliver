@@ -1,3 +1,7 @@
+---
+title: Publication claims contract
+---
+
 # Publication claims evidence (schema v1)
 
 **Status:** normative target-local claims-and-limitations evidence contract

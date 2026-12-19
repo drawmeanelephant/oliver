@@ -1,3 +1,7 @@
+---
+title: Publication artifacts contract
+---
+
 # Publication artifact inventory (schema v1)
 
 **Status:** normative first runtime-evidence slice for one HTML target.

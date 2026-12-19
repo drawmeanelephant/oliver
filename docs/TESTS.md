@@ -1,4 +1,5 @@
 ---
+title: Tests and fixtures
 published_at: 2026-08-13T00:00:00Z
 summary: "Tests are product contracts: zig build test covers library modules, fixtures, conformance, CLI dispatch, the XHTML and HTML 4.01 Strict profiles, and the fuzz wall."
 ---

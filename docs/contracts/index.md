@@ -1,3 +1,7 @@
+---
+title: Publication contracts
+---
+
 # Publication contracts
 
 The GitHub Pages workflow (`.github/workflows/github-pages.yml`) publishes

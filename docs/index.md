@@ -1,34 +1,36 @@
 ---
+title: Documentation
 published_at: 2026-08-14T00:00:00Z
-summary: "Oliver documentation home: a small, freestanding markup parsing and rendering library in Zig."
+summary: "Parse Markdown, Textile and Cooklang in Zig. Get started with the CLI, Zig library or C API."
 ---
 
 # Oliver documentation
 
-Oliver is a small, freestanding markup parsing and rendering library in
-Zig: bytes in, a typed document (or Recipe) out, deterministic HTML on
-request. This is the documentation home.
+Oliver parses Markdown and Textile into a shared document model. Cooklang
+recipes keep their ingredients, quantities and timers as typed data, so you
+can scale a recipe before rendering it. All three formats produce HTML or XHTML.
 
-Oliver is the markup library under [Boris](//drawmeanelephant.github.io/boris/):
-Boris embeds it to render every page it compiles.
+## Try the CLI
 
-**The stack:** [Oliver](https://drawmeanelephant.github.io/oliver/) (this
-library) → [Boris](//drawmeanelephant.github.io/boris/) (the
-publication compiler built on Oliver) →
-[Solipsist](https://solipsist.filed.fyi) (the native macOS app that drives
-Boris).
+[Download Oliver](https://github.com/drawmeanelephant/oliver/releases/tag/builds)
+or build it with `zig build`. With `oliver` on your path, try the same heading in two formats.
 
-The documentation is written for two audiences:
+```sh
+printf '# Olive oil\n' | oliver render --from markdown
+printf 'h1. Olive oil\n' | oliver render --from textile
+```
 
-- **Consumers** — applications that embed Oliver (like
-  [Boris](//drawmeanelephant.github.io/boris/)) or bundle its CLI
-  (like [Solipsist](https://solipsist.filed.fyi)). Start
-  with [Capabilities](CAPABILITIES.html) and the README's library-use and
-  CLI sections, then the frontend pages that matter to you.
-- **Contributors** — anyone changing Oliver. Start with
-  [Architecture](ARCHITECTURE.html) and [Clean-room rules](CLEANROOM.html),
-  then the per-feature parsing documents and the
-  [work ledger](WORK-LEDGER.html).
+Both print `<h1>Olive oil</h1>`. See the [CLI examples](https://github.com/drawmeanelephant/oliver#cli)
+for recipe scaling and Markdown extensions.
+
+## Start here
+
+- **Embed Oliver** with the [Zig library](https://github.com/drawmeanelephant/oliver#library-use)
+  or the [C API](C-ABI.html).
+- **Choose a format** using the [capabilities guide](CAPABILITIES.html),
+  [Markdown extensions](MARKDOWN-EXTENSIONS.html) or [Cooklang guide](COOKLANG.html).
+- **Contribute** after reading the [architecture](ARCHITECTURE.html)
+  and [clean-room rules](CLEANROOM.html).
 
 ## Conformance status
 
@@ -37,7 +39,7 @@ The documentation is written for two audiences:
 | CommonMark 0.31.2 corpus | **652/652**, 0 mismatches |
 | Cooklang canonical corpus | **60/60** |
 | Textile fixture wall | fully green |
-| Test suite | **510/510** |
+| Test suite | [Latest CI run](https://github.com/drawmeanelephant/oliver/actions/workflows/ci.yml) |
 
 Both conformance gates run in CI on every push/PR
 (`zig build spec-conformance -- spec.txt --gate` and
@@ -83,7 +85,7 @@ consume directly. The map below mirrors it.
   [Highlights](HIGHLIGHTS.html) · [Math](MATH.html) ·
   [Comments](COMMENTS.html) · [Embeds](EMBEDS.html) ·
   [Smart typography](SMARTY.html) · [Front matter](FRONTMATTER.html)
-- Planned: [Obsidian-flavor extensions](OBSIDIAN-EXTENSIONS.html)
+- [Obsidian-flavor extensions](OBSIDIAN-EXTENSIONS.html) and the `--obsidian` preset
 
 ### Textile frontend
 

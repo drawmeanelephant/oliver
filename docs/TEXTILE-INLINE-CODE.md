@@ -1,4 +1,5 @@
 ---
+title: Inline code contract
 published_at: 2026-08-12T00:00:00Z
 summary: Clean-room design contract fixing Oliver's Textile @code@ milestone behavior before the parser implementation.
 ---

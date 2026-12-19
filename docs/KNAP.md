@@ -1,4 +1,5 @@
 ---
+title: Knap boundary
 published_at: 2026-09-18T00:00:00Z
 summary: "Knap is not an Oliver frontend: it is a template language that emits Markdown, which Oliver already parses."
 ---

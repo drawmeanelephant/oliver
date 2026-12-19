@@ -1,4 +1,5 @@
 ---
+title: Smart typography (extension)
 published_at: 2026-08-16T00:00:00Z
 summary: Contract for the opt-in smartypants typography pass in the Markdown frontend — one shared implementation with Textile (shipped, issue #67).
 ---
